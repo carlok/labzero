@@ -1,0 +1,32 @@
+# Opening/material tactical misses mined from high-Elo Lichess PGNs on 2026-07-01.
+# Source run:
+#   generator: lichess_2030_s1000000_g1000_p256_n20000_seed17
+#   oracle:    lichess_2030_s1000000_g1000_p256_n20000_seed17_oracle_d8
+# LabZero depth 8 vs Stockfish nodes 50000. "bm" is Stockfish's move.
+
+# loss=949 bucket=blunder category=material side=black LabZero=b8d7
+rnb1kb1r/pp3ppp/2p5/4p3/3Pq3/2P3P1/PP2Q2P/R1B1KBNR b KQkq - 0 1 bm e4h1; am b8d7; id "lichess_2030_20260701_material_146";
+
+# loss=853 bucket=blunder category=material side=white LabZero=f1d3
+rn1qkb1r/ppp1pppp/5n2/5bN1/8/2N2Q2/PPp2PPP/R1B1KB1R w KQkq - 0 1 bm f3f5; am f1d3; id "lichess_2030_20260701_material_118";
+
+# loss=548 bucket=mistake category=tactical side=white LabZero=d3e2
+rnb1k2r/pp3ppp/2pbpq2/8/3P4/3B1N2/PPP2PPP/R1BQK2R w KQkq - 0 1 bm c1g5; am d3e2; id "lichess_2030_20260701_tactical_013";
+
+# loss=448 bucket=mistake category=tactical side=black LabZero=a5d2
+rnb1kbnr/pp3ppp/8/q3P3/3pN3/8/PP1QPPPP/R1B1KBNR b KQkq - 0 1 bm f8b4; am a5d2; id "lichess_2030_20260701_tactical_032";
+
+# loss=408 bucket=mistake category=material side=black LabZero=f8b4
+r1bqkb1r/ppp2ppp/2n2P2/3p4/2Bp4/5N2/PPP2PPP/RNBQK2R b KQkq - 0 1 bm d5c4; am f8b4; id "lichess_2030_20260701_material_003";
+
+# loss=367 bucket=mistake category=material side=black LabZero=d8d7
+r2qkb1r/ppp2ppp/3Pbn2/4p1N1/2Bn4/2P5/PP3PPP/RNBQK2R b KQkq - 0 1 bm e6c4; am d8d7; id "lichess_2030_20260701_material_025";
+
+# loss=367 bucket=mistake category=material side=white LabZero=c4f7
+r2qk2r/ppp2ppp/3p4/2b1p2n/2BnPP2/2NP3P/PPP3P1/R1BQK2R w KQkq - 0 1 bm d1h5; am c4f7; id "lichess_2030_20260701_material_084";
+
+# loss=292 bucket=inaccuracy category=material side=black LabZero=f6e4
+r1bqkb1r/ppp2ppp/2n2n2/4N3/8/1P6/PBPPP1PP/RN1QKB1R b KQkq - 0 1 bm c6e5; am f6e4; id "lichess_2030_20260701_material_150";
+
+# loss=186 bucket=inaccuracy category=material side=black LabZero=g6h5
+r1b1k2r/ppqnppbp/2pp1np1/6BP/3P4/1QP2N2/PP1NPPP1/R3KB1R b KQkq - 0 1 bm f6h5; am g6h5; id "lichess_2030_20260701_material_034";

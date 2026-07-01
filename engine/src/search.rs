@@ -1809,6 +1809,65 @@ mod tests {
             .collect()
     }
 
+    #[derive(Clone, Copy)]
+    struct OpeningMaterialCase {
+        fen: &'static str,
+        bm: &'static str,
+        am: &'static str,
+        id: &'static str,
+    }
+
+    fn epd_op<'a>(line: &'a str, marker: &str) -> &'a str {
+        line.split(marker)
+            .nth(1)
+            .unwrap_or_else(|| panic!("missing {marker} in {line}"))
+            .split(';')
+            .next()
+            .unwrap_or_else(|| panic!("missing {marker} value in {line}"))
+            .trim()
+    }
+
+    fn opening_material_lichess_epd_cases() -> Vec<OpeningMaterialCase> {
+        include_str!("../../verifier/positions/opening_material_tactics_lichess_20260701.epd")
+            .lines()
+            .filter(|line| {
+                let trimmed = line.trim();
+                !trimmed.is_empty() && !trimmed.starts_with('#')
+            })
+            .map(|line| {
+                let fen = line
+                    .split_whitespace()
+                    .take(6)
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                OpeningMaterialCase {
+                    fen: Box::leak(fen.into_boxed_str()) as &'static str,
+                    bm: epd_op(line, " bm "),
+                    am: epd_op(line, " am "),
+                    id: epd_op(line, " id ").trim_matches('"'),
+                }
+            })
+            .collect()
+    }
+
+    fn assert_opening_material_cases_avoid_bad(cases: &[OpeningMaterialCase]) {
+        for case in cases {
+            let res = tactical_search(case.fen, 8);
+            let mv = res.best_move.expect("move");
+            assert_ne!(
+                mv.to_uci(),
+                case.am,
+                "id={} bm={} am={} actual={} depth={} score={}",
+                case.id,
+                case.bm,
+                case.am,
+                mv.to_uci(),
+                res.depth,
+                res.score
+            );
+        }
+    }
+
     #[test]
     fn sgc0lgbr_epd_bad_moves_are_legal() {
         for (fen, bad) in sgc0lgbr_epd_cases() {
@@ -1840,6 +1899,38 @@ mod tests {
         let risk = root_perpetual_risk(&mut board, 300, 300);
         board.unmake_move(undo);
         assert_eq!(risk, 0);
+    }
+
+    #[test]
+    fn opening_material_lichess_epd_bad_moves_are_legal() {
+        for case in opening_material_lichess_epd_cases() {
+            let board = Board::from_fen(case.fen).unwrap();
+            let best_move = legal_uci(&board, case.bm);
+            let actual_miss = legal_uci(&board, case.am);
+            assert_eq!(best_move.to_uci(), case.bm, "id={}", case.id);
+            assert_eq!(actual_miss.to_uci(), case.am, "id={}", case.id);
+        }
+    }
+
+    #[test]
+    #[ignore = "depth-8 mined Lichess blunders; tracked in opening_material_tactics_lichess_20260701.epd"]
+    fn opening_material_lichess_avoids_top_blunders_depth8() {
+        let cases = opening_material_lichess_epd_cases();
+        assert_opening_material_cases_avoid_bad(&cases[..2]);
+    }
+
+    #[test]
+    #[ignore = "depth-8 mined Lichess mistakes; tracked in opening_material_tactics_lichess_20260701.epd"]
+    fn opening_material_lichess_avoids_top_mistakes_depth8() {
+        let cases = opening_material_lichess_epd_cases();
+        assert_opening_material_cases_avoid_bad(&cases[2..7]);
+    }
+
+    #[test]
+    #[ignore = "depth-8 mined Lichess inaccuracies; tracked in opening_material_tactics_lichess_20260701.epd"]
+    fn opening_material_lichess_avoids_inaccuracies_depth8() {
+        let cases = opening_material_lichess_epd_cases();
+        assert_opening_material_cases_avoid_bad(&cases[7..]);
     }
 
     #[test]
