@@ -64,9 +64,23 @@ fn parse_root_policy() -> RootPolicy {
 
 static ROOT_POLICY: LazyLock<RootPolicy> = LazyLock::new(parse_root_policy);
 
+fn parse_recapture_qs_enabled_value(value: Option<&str>) -> bool {
+    !matches!(
+        value.map(|v| v.to_ascii_lowercase()),
+        Some(v) if matches!(v.as_str(), "0" | "false" | "off" | "no")
+    )
+}
+
+fn parse_recapture_qs_enabled() -> bool {
+    parse_recapture_qs_enabled_value(env::var("LABZERO_RECAPTURE_QS").ok().as_deref())
+}
+
+static RECAPTURE_QS_ENABLED: LazyLock<bool> = LazyLock::new(parse_recapture_qs_enabled);
+
 pub const MAX_DEPTH: u32 = 64;
 pub const MAX_PLY: usize = 128;
 const QSEARCH_MAX: u32 = 6;
+const QSEARCH_RECAPTURE_EXTRA: u32 = 1;
 const NULL_MOVE_R: u32 = 2;
 const LMR_FULL: usize = 4;
 const ASPIRATION_DELTA: i32 = 50;
@@ -686,7 +700,7 @@ fn negamax(
     }
 
     if depth == 0 {
-        return qsearch(board, alpha, beta, ctx, frame, 0);
+        return qsearch(board, alpha, beta, ctx, frame, 0, None);
     }
 
     let moves = generate_legal_moves(board);
@@ -797,6 +811,7 @@ fn qsearch(
     ctx: &mut SearchCtx<'_>,
     frame: Frame,
     qs_depth: u32,
+    recapture_square: Option<Square>,
 ) -> i32 {
     if ctx.budget.should_stop() || frame.ply >= MAX_PLY - 1 {
         return evaluate(board);
@@ -820,10 +835,10 @@ fn qsearch(
         if stand_pat > alpha {
             alpha = stand_pat;
         }
-        if qs_depth >= QSEARCH_MAX {
+        if qs_depth >= QSEARCH_MAX && !qsearch_can_extend_recapture(qs_depth, recapture_square) {
             return alpha;
         }
-    } else if qs_depth >= QSEARCH_MAX {
+    } else if qs_depth >= QSEARCH_MAX && !qsearch_can_extend_recapture(qs_depth, recapture_square) {
         return evaluate(board);
     }
 
@@ -836,11 +851,8 @@ fn qsearch(
     }
 
     let ply = frame.ply;
-    let mut sorted: Vec<Move> = if in_check {
-        moves
-    } else {
-        moves.into_iter().filter(|&m| is_noisy(m)).collect()
-    };
+    let recapture_only = !in_check && qs_depth >= QSEARCH_MAX;
+    let mut sorted = qsearch_candidate_moves(moves, in_check, recapture_square, recapture_only);
     order_moves(
         board,
         &mut sorted,
@@ -849,13 +861,23 @@ fn qsearch(
         &ctx.state.history,
         board.stm,
     );
+    prioritize_recaptures(&mut sorted, recapture_square);
 
     for mv in sorted {
         if ctx.budget.should_stop() {
             break;
         }
+        let next_recapture = qsearch_next_recapture_square(board, mv);
         let undo = board.make_move(mv);
-        let score = -qsearch(board, -beta, -alpha, ctx, frame.child(mv), qs_depth + 1);
+        let score = -qsearch(
+            board,
+            -beta,
+            -alpha,
+            ctx,
+            frame.child(mv),
+            qs_depth + 1,
+            next_recapture,
+        );
         board.unmake_move(undo);
         if score >= beta {
             return beta;
@@ -872,6 +894,46 @@ fn is_noisy(mv: Move) -> bool {
         mv.kind,
         MoveKind::Capture | MoveKind::EnPassant | MoveKind::Promotion
     )
+}
+
+fn is_recapture_to(mv: Move, recapture_square: Option<Square>) -> bool {
+    recapture_square.is_some_and(|sq| is_noisy(mv) && mv.to == sq)
+}
+
+fn qsearch_next_recapture_square(board: &Board, mv: Move) -> Option<Square> {
+    match mv.kind {
+        MoveKind::Capture | MoveKind::EnPassant => Some(mv.to),
+        MoveKind::Promotion if board.piece_at(mv.to).is_some() => Some(mv.to),
+        _ => None,
+    }
+}
+
+fn qsearch_can_extend_recapture(qs_depth: u32, recapture_square: Option<Square>) -> bool {
+    *RECAPTURE_QS_ENABLED
+        && recapture_square.is_some()
+        && qs_depth < QSEARCH_MAX + QSEARCH_RECAPTURE_EXTRA
+}
+
+fn qsearch_candidate_moves(
+    moves: Vec<Move>,
+    in_check: bool,
+    recapture_square: Option<Square>,
+    recapture_only: bool,
+) -> Vec<Move> {
+    if in_check {
+        return moves;
+    }
+
+    moves
+        .into_iter()
+        .filter(|&m| is_noisy(m) && (!recapture_only || is_recapture_to(m, recapture_square)))
+        .collect()
+}
+
+fn prioritize_recaptures(moves: &mut [Move], recapture_square: Option<Square>) {
+    moves.sort_by(|a, b| {
+        is_recapture_to(*b, recapture_square).cmp(&is_recapture_to(*a, recapture_square))
+    });
 }
 
 fn order_moves(
@@ -988,6 +1050,50 @@ mod tests {
     }
 
     #[test]
+    fn recapture_qs_env_parser_defaults_on_and_accepts_common_off_values() {
+        assert!(parse_recapture_qs_enabled_value(None));
+        assert!(parse_recapture_qs_enabled_value(Some("1")));
+        assert!(parse_recapture_qs_enabled_value(Some("true")));
+        assert!(!parse_recapture_qs_enabled_value(Some("0")));
+        assert!(!parse_recapture_qs_enabled_value(Some("false")));
+        assert!(!parse_recapture_qs_enabled_value(Some("off")));
+        assert!(!parse_recapture_qs_enabled_value(Some("no")));
+    }
+
+    #[test]
+    fn qsearch_candidates_keep_same_square_recaptures() {
+        let board = Board::from_fen("4k3/8/8/3p4/4P3/8/8/4K3 b - e3 0 1").unwrap();
+        let moves = generate_legal_moves(&board);
+        let e4 = Square::new(4, 3);
+        let selected = qsearch_candidate_moves(moves, false, Some(e4), true);
+        assert!(
+            selected.iter().any(|m| m.to_uci() == "d5e4"),
+            "same-square recapture d5e4 should be retained"
+        );
+        assert!(
+            selected.iter().all(|m| m.to == e4),
+            "recapture-only qsearch should keep only captures to the recapture square"
+        );
+    }
+
+    #[test]
+    fn qsearch_candidates_do_not_extend_unrelated_captures() {
+        let board = Board::from_fen("4k3/8/8/3p4/4P3/8/8/4K3 b - e3 0 1").unwrap();
+        let moves = generate_legal_moves(&board);
+        let selected = qsearch_candidate_moves(moves, false, Some(Square::new(0, 0)), true);
+        assert!(selected.is_empty());
+    }
+
+    #[test]
+    fn qsearch_candidates_in_check_keep_all_evasions() {
+        let board = Board::from_fen("4r3/8/8/8/8/8/8/4K3 w - - 0 1").unwrap();
+        let moves = generate_legal_moves(&board);
+        let all_len = moves.len();
+        let selected = qsearch_candidate_moves(moves, true, Some(Square::new(4, 0)), true);
+        assert_eq!(selected.len(), all_len);
+    }
+
+    #[test]
     fn qsearch_in_check_searches_quiet_evasions() {
         let mut board = Board::from_fen("4r3/8/8/8/8/8/8/4K3 w - - 0 1").unwrap();
         let mut budget = TimeBudget::new(&TimeControl::default(), true);
@@ -1002,7 +1108,15 @@ mod tests {
             ply: 0,
             prev_move: Move::quiet(Square::new(4, 0), Square::new(4, 0)),
         };
-        let _ = qsearch(&mut board, i32::MIN + 1, i32::MAX - 1, &mut ctx, frame, 1);
+        let _ = qsearch(
+            &mut board,
+            i32::MIN + 1,
+            i32::MAX - 1,
+            &mut ctx,
+            frame,
+            1,
+            None,
+        );
         assert!(
             nodes > 1,
             "expected quiet king evasions to be searched, nodes={nodes}"
