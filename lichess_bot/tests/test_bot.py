@@ -665,6 +665,24 @@ def test_small_helpers_cover_empty_and_error_paths(tmp_path):
     assert bot.syzygy_move(chess.Board(), make_config(tmp_path)) is None
 
 
+def test_syzygy_preflight_fails_when_configured_paths_are_missing(tmp_path):
+    cfg = make_config(tmp_path, syzygy_paths=[str(tmp_path / "missing-wdl")])
+
+    assert bot.missing_syzygy_paths(cfg) == [str(tmp_path / "missing-wdl")]
+    with pytest.raises(RuntimeError, match="Syzygy path"):
+        bot.validate_syzygy_preflight(cfg)
+
+
+def test_syzygy_preflight_allows_empty_or_existing_paths(tmp_path):
+    assert bot.missing_syzygy_paths(make_config(tmp_path)) == []
+    existing = tmp_path / "wdl"
+    existing.mkdir()
+
+    cfg = make_config(tmp_path, syzygy_paths=[str(existing)])
+
+    bot.validate_syzygy_preflight(cfg)
+
+
 def test_syzygy_selection_prefers_shortest_win():
     slow_win = chess.Move.from_uci("e1e2")
     fast_win = chess.Move.from_uci("e1f1")

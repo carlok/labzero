@@ -1530,6 +1530,19 @@ def syzygy_move(board: chess.Board, cfg: BotConfig) -> chess.Move | None:
     return select_syzygy_move(scored)
 
 
+def missing_syzygy_paths(cfg: BotConfig) -> list[str]:
+    if not cfg.syzygy_paths:
+        return []
+    return [path for path in cfg.syzygy_paths if not Path(path).exists()]
+
+
+def validate_syzygy_preflight(cfg: BotConfig) -> None:
+    missing = missing_syzygy_paths(cfg)
+    if missing:
+        joined = ", ".join(missing)
+        raise RuntimeError(f"configured Syzygy path(s) unavailable: {joined}")
+
+
 def syzygy_dtz_preference(wdl: int, dtz: int) -> int:
     dtz_abs = abs(dtz)
     if wdl > 0:
@@ -2613,6 +2626,7 @@ def main() -> int:
 
     if args.dry_run:
         try:
+            validate_syzygy_preflight(cfg)
             dry_run_test(cfg.engine, cfg)
             return 0
         except Exception as exc:
@@ -2625,6 +2639,11 @@ def main() -> int:
         return 1
     if not Path(cfg.engine).exists():
         log("API", f"engine not found: {cfg.engine}", Color.GRAY)
+        return 1
+    try:
+        validate_syzygy_preflight(cfg)
+    except Exception as exc:
+        log("TB", f"preflight failed: {describe_error(exc)}", Color.RED)
         return 1
 
     try:

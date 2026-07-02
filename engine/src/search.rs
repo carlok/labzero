@@ -1050,6 +1050,27 @@ mod tests {
     }
 
     #[test]
+    fn arez0tj8_krk_endgame_avoids_passive_king_shuffle() {
+        let board = Board::from_fen("8/8/2R5/8/4k3/8/6K1/8 w - - 1 68").unwrap();
+        let bad = Move::quiet(Square::new(6, 1), Square::new(6, 2));
+        let mut budget = TimeBudget::new(
+            &TimeControl {
+                depth: Some(6),
+                ..Default::default()
+            },
+            true,
+        );
+        let mut state = SearchState::new();
+        let res = search(&board, 6, &mut budget, &mut state);
+
+        assert_ne!(
+            res.best_move,
+            Some(bad),
+            "KRK from ARez0tj8 should use the rook/king to make mating progress, not repeat Kg3"
+        );
+    }
+
+    #[test]
     fn recapture_qs_env_parser_defaults_on_and_accepts_common_off_values() {
         assert!(parse_recapture_qs_enabled_value(None));
         assert!(parse_recapture_qs_enabled_value(Some("1")));

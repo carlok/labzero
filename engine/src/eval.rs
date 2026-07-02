@@ -283,12 +283,66 @@ pub fn evaluate(board: &Board) -> i32 {
     score += passed_pawns(board, phase);
     score += mobility(board, phase);
     score += king_safety(board);
+    score += bare_king_mate_drive(board);
 
     if board.stm == Color::White {
         score
     } else {
         -score
     }
+}
+
+fn bare_king_mate_drive(board: &Board) -> i32 {
+    let white = bare_king_rook_score(board, Color::White);
+    let black = bare_king_rook_score(board, Color::Black);
+    white - black
+}
+
+fn bare_king_rook_score(board: &Board, strong: Color) -> i32 {
+    let weak = strong.opposite();
+    if !has_only_king_and_one_rook(board, strong) || !has_only_king(board, weak) {
+        return 0;
+    }
+
+    let weak_king = board.king_square(weak);
+    let strong_king = board.king_square(strong);
+    let edge_distance = weak_king
+        .file()
+        .min(7 - weak_king.file())
+        .min(weak_king.rank())
+        .min(7 - weak_king.rank()) as i32;
+    let corner_distance = [
+        Square::new(0, 0),
+        Square::new(0, 7),
+        Square::new(7, 0),
+        Square::new(7, 7),
+    ]
+    .iter()
+    .map(|&corner| king_distance(weak_king, corner))
+    .min()
+    .unwrap_or(0);
+    let king_distance = king_distance(strong_king, weak_king);
+
+    (3 - edge_distance) * 36 + (7 - corner_distance) * 6 + (7 - king_distance) * 10
+}
+
+fn has_only_king(board: &Board, color: Color) -> bool {
+    let base = color.index() * 6;
+    bit_count(board.color_bb(color)) == 1
+        && bit_count(board.pieces[base + PieceKind::King.index()]) == 1
+}
+
+fn has_only_king_and_one_rook(board: &Board, color: Color) -> bool {
+    let base = color.index() * 6;
+    bit_count(board.color_bb(color)) == 2
+        && bit_count(board.pieces[base + PieceKind::King.index()]) == 1
+        && bit_count(board.pieces[base + PieceKind::Rook.index()]) == 1
+}
+
+fn king_distance(a: Square, b: Square) -> i32 {
+    (a.file() as i32 - b.file() as i32)
+        .abs()
+        .max((a.rank() as i32 - b.rank() as i32).abs())
 }
 
 fn bishop_pair(board: &Board) -> i32 {
@@ -466,6 +520,39 @@ mod tests {
         assert!(
             evaluate(&open) > evaluate(&blocked),
             "open g2 bishop should outscore blocked c1 bishop"
+        );
+    }
+
+    #[test]
+    fn krk_drive_rewards_pushing_bare_king_to_edge() {
+        let center = Board::from_fen("8/8/8/4k3/8/8/6R1/4K3 w - - 0 1").unwrap();
+        let edge = Board::from_fen("4k3/8/8/8/8/8/6R1/4K3 w - - 0 1").unwrap();
+
+        assert!(
+            evaluate(&edge) > evaluate(&center),
+            "KRK should prefer the bare king near the edge"
+        );
+    }
+
+    #[test]
+    fn krk_drive_rewards_strong_king_approach() {
+        let far = Board::from_fen("8/8/8/4k3/8/8/6R1/4K3 w - - 0 1").unwrap();
+        let close = Board::from_fen("8/8/8/2K1k3/8/8/6R1/8 w - - 0 1").unwrap();
+
+        assert!(
+            evaluate(&close) > evaluate(&far),
+            "KRK should prefer bringing the strong king closer"
+        );
+    }
+
+    #[test]
+    fn krk_drive_applies_symmetrically_for_black() {
+        let center = Board::from_fen("4k3/6r1/8/8/4K3/8/8/8 b - - 0 1").unwrap();
+        let edge = Board::from_fen("4k3/6r1/8/8/8/8/8/4K3 b - - 0 1").unwrap();
+
+        assert!(
+            evaluate(&edge) > evaluate(&center),
+            "black KRK should prefer the bare king near the edge"
         );
     }
 }
