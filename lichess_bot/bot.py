@@ -1466,6 +1466,10 @@ def preferred_first_book_move(board: chess.Board, entries: list[chess.polyglot.E
     return None
 
 
+def select_polyglot_entry(entries: list[chess.polyglot.Entry]) -> chess.polyglot.Entry:
+    return max(entries, key=lambda entry: entry.weight)
+
+
 def book_move(board: chess.Board, cfg: BotConfig) -> chess.Move | None:
     if not cfg.polyglot_books or board.ply() >= cfg.polyglot_max_depth:
         return None
@@ -1489,18 +1493,13 @@ def book_move(board: chess.Board, cfg: BotConfig) -> chess.Move | None:
                 Color.BLUE,
             )
             return preferred
-        total = sum(max(1, entry.weight) for entry in entries)
-        pick = random.randint(1, total)
-        upto = 0
-        for entry in entries:
-            upto += max(1, entry.weight)
-            if upto >= pick:
-                log(
-                    "BOOK",
-                    f"ply={board.ply()} move={entry.move.uci()} book={path.name} entries={len(entries)}",
-                    Color.BLUE,
-                )
-                return entry.move
+        entry = select_polyglot_entry(entries)
+        log(
+            "BOOK",
+            f"ply={board.ply()} move={entry.move.uci()} book={path.name} weight={entry.weight} entries={len(entries)}",
+            Color.BLUE,
+        )
+        return entry.move
     return None
 
 

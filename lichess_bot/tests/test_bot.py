@@ -718,6 +718,16 @@ def test_preferred_first_book_move_applies_only_to_white_first_move():
     assert bot.preferred_first_book_move(board, entries, "d4") is None
 
 
+def test_select_polyglot_entry_uses_highest_weight():
+    entries = [
+        FakeBookEntry(chess.Move.from_uci("g1f3"), weight=10),
+        FakeBookEntry(chess.Move.from_uci("e2e4"), weight=200),
+        FakeBookEntry(chess.Move.from_uci("d2d4"), weight=50),
+    ]
+
+    assert bot.select_polyglot_entry(entries).move == chess.Move.from_uci("e2e4")
+
+
 def test_maybe_chat_ignores_empty_and_api_errors(monkeypatch):
     calls = []
 
