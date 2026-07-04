@@ -80,7 +80,6 @@ def move_source_label(source: str) -> str:
         "book": "📚 book",
         "tablebase": "🧩 tablebase no-book",
         "engine": "🧠 engine no-book",
-        "debug-engine": "🐞 debug-engine no-book",
     }
     return labels.get(source, f"❔ {source} no-book")
 
@@ -253,16 +252,8 @@ class BotConfig:
     radar_allow_provisional: bool
     cancel_stale_outgoing_challenges: bool
     opponent_cooldown_sec: int
-    debug_enabled: bool
-    debug_alternative_engine: str
-    debug_alternative_engine_max_pieces: int
-    debug_allow_missing_syzygy_with_alternative_engine: bool
-
     @classmethod
     def from_dict(cls, cfg: dict[str, Any], rated_override: bool | None) -> "BotConfig":
-        debug_cfg = cfg.get("debug", {}) or {}
-        if not isinstance(debug_cfg, dict):
-            raise ValueError("debug must be a TOML table")
         rated = bool(cfg.get("rated", False)) if rated_override is None else rated_override
         accept_from = str(cfg.get("accept_from", "any")).lower()
         if accept_from not in {"any", "bot", "human"}:
@@ -359,12 +350,6 @@ class BotConfig:
             radar_allow_provisional=bool(cfg.get("radar_allow_provisional", cfg.get("allow_provisional", False))),
             cancel_stale_outgoing_challenges=bool(cfg.get("cancel_stale_outgoing_challenges", True)),
             opponent_cooldown_sec=max(0, int(cfg.get("opponent_cooldown_sec", 20 * 60))),
-            debug_enabled=bool(debug_cfg.get("enabled", False)),
-            debug_alternative_engine=resolve_path(str(debug_cfg.get("alternative_engine", "lichess_bot/bin/labzero-debug-endgame"))),
-            debug_alternative_engine_max_pieces=max(1, int(debug_cfg.get("alternative_engine_max_pieces", 5))),
-            debug_allow_missing_syzygy_with_alternative_engine=bool(
-                debug_cfg.get("allow_missing_syzygy_with_alternative_engine", True)
-            ),
         )
 
 
@@ -1551,22 +1536,9 @@ def missing_syzygy_paths(cfg: BotConfig) -> list[str]:
     return [path for path in cfg.syzygy_paths if not Path(path).exists()]
 
 
-def debug_alternative_engine_available(cfg: BotConfig) -> bool:
-    return cfg.debug_enabled and Path(cfg.debug_alternative_engine).exists()
-
-
-def can_ignore_missing_syzygy_for_debug(cfg: BotConfig) -> bool:
-    return (
-        cfg.debug_enabled
-        and cfg.debug_allow_missing_syzygy_with_alternative_engine
-        and bool(cfg.syzygy_paths)
-        and debug_alternative_engine_available(cfg)
-    )
-
-
 def validate_syzygy_preflight(cfg: BotConfig) -> None:
     missing = missing_syzygy_paths(cfg)
-    if missing and not can_ignore_missing_syzygy_for_debug(cfg):
+    if missing:
         joined = ", ".join(missing)
         raise RuntimeError(f"configured Syzygy path(s) unavailable: {joined}")
 
@@ -1597,7 +1569,6 @@ def choose_move(
     color: chess.Color,
     cfg: BotConfig,
     game_state: dict[str, Any],
-    debug_engine: chess.engine.SimpleEngine | None = None,
 ) -> MoveDecision:
     move = book_move(board, cfg)
     if move is not None:
@@ -1605,21 +1576,6 @@ def choose_move(
     move = syzygy_move(board, cfg)
     if move is not None:
         return MoveDecision(move=move, source="tablebase")
-    if (
-        debug_engine is not None
-        and can_ignore_missing_syzygy_for_debug(cfg)
-        and piece_count(board) <= cfg.debug_alternative_engine_max_pieces
-    ):
-        result = debug_engine.play(board, engine_limit(cfg, board, game_state), info=chess.engine.INFO_SCORE)
-        if result.move is None:
-            raise RuntimeError("no move from debug engine")
-        score_cp = score_for_color(result.info, color)
-        log(
-            "DEBUG",
-            f"using alternative engine pieces={piece_count(board)} path={cfg.debug_alternative_engine}",
-            Color.YELLOW,
-        )
-        return MoveDecision(move=result.move, score_cp=score_cp, source="debug-engine")
     result = engine.play(board, engine_limit(cfg, board, game_state), info=chess.engine.INFO_SCORE)
     if result.move is None:
         raise RuntimeError("no move from engine")
@@ -1813,7 +1769,6 @@ def play_game(
     cfg: BotConfig,
     state: RuntimeState,
     quota: "ChallengeQuota | None" = None,
-    debug_engine: chess.engine.SimpleEngine | None = None,
 ) -> None:
     color: chess.Color | None = None
     last_handled_moves: str | None = None
@@ -1913,7 +1868,7 @@ def play_game(
                     finished = True
                     return
 
-            decision = choose_move(engine, board, color, cfg, game_state, debug_engine)
+            decision = choose_move(engine, board, color, cfg, game_state)
             if decision.move not in board.legal_moves:
                 log("API", f"illegal {decision.source} move {decision.move} in {game_id}", Color.GRAY)
                 return
@@ -2116,7 +2071,6 @@ def run_event_loop(
     cfg: BotConfig,
     state: RuntimeState,
     quota: "ChallengeQuota | None" = None,
-    debug_engine: chess.engine.SimpleEngine | None = None,
 ) -> None:
     log("IDLE", "listening for games/challenges", Color.GREEN)
     while not state.stop.is_set():
@@ -2140,7 +2094,7 @@ def run_event_loop(
                     log("PLAYING", f"gameStart {game_id}", Color.RED)
                     threading.Thread(
                         target=run_game_worker,
-                        args=(token, engine, game_id, account_id, cfg, state, quota, debug_engine),
+                        args=(token, engine, game_id, account_id, cfg, state, quota),
                         daemon=True,
                     ).start()
         except Exception as exc:
@@ -2157,10 +2111,9 @@ def run_game_worker(
     cfg: BotConfig,
     state: RuntimeState,
     quota: "ChallengeQuota | None" = None,
-    debug_engine: chess.engine.SimpleEngine | None = None,
 ) -> None:
     try:
-        play_game(token, engine, game_id, account_id, cfg, state, quota, debug_engine)
+        play_game(token, engine, game_id, account_id, cfg, state, quota)
     except Exception as exc:
         detail = describe_error(exc)
         log("API", f"game {game_id} stopped with error: {detail}", Color.GRAY)
@@ -2599,29 +2552,19 @@ def run_live(
     with contextlib.ExitStack() as stack:
         engine = stack.enter_context(chess.engine.SimpleEngine.popen_uci(cfg.engine, timeout=5.0))
         configure_uci_engine(engine, cfg)
-        debug_engine = None
-        if can_ignore_missing_syzygy_for_debug(cfg):
-            debug_engine = stack.enter_context(chess.engine.SimpleEngine.popen_uci(cfg.debug_alternative_engine, timeout=5.0))
-            configure_uci_engine(debug_engine, cfg)
-            log(
-                "DEBUG",
-                f"missing Syzygy allowed; alternative engine={cfg.debug_alternative_engine} "
-                f"max_pieces={cfg.debug_alternative_engine_max_pieces}",
-                Color.YELLOW,
-            )
         if mode == "challenge-loop":
             quota = ChallengeQuota(cfg.challenge_quota_file, cfg.max_bot_challenges_per_day, cfg.bot_challenge_quota_margin)
             threading.Thread(
                 target=run_event_loop,
-                args=(token, engine, account_id, cfg, state, quota, debug_engine),
+                args=(token, engine, account_id, cfg, state, quota),
                 daemon=True,
             ).start()
             challenge_loop(token, account_id, cfg, state, quota, closest_superior=closest_superior)
         elif mode == "challenge":
             challenge_users(token, challenge_names or [], cfg)
-            run_event_loop(token, engine, account_id, cfg, state, debug_engine=debug_engine)
+            run_event_loop(token, engine, account_id, cfg, state)
         else:
-            run_event_loop(token, engine, account_id, cfg, state, debug_engine=debug_engine)
+            run_event_loop(token, engine, account_id, cfg, state)
         wait_for_active_games(state)
     if games_limit is not None:
         notify_block_summary(token, cfg, state, games_limit)
@@ -2685,13 +2628,6 @@ def main() -> int:
     if args.dry_run:
         try:
             validate_syzygy_preflight(cfg)
-            if can_ignore_missing_syzygy_for_debug(cfg):
-                log(
-                    "DEBUG",
-                    f"dry-run allows missing Syzygy with alternative engine={cfg.debug_alternative_engine} "
-                    f"max_pieces={cfg.debug_alternative_engine_max_pieces}",
-                    Color.YELLOW,
-                )
             dry_run_test(cfg.engine, cfg)
             return 0
         except Exception as exc:

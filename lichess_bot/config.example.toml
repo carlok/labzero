@@ -105,11 +105,3 @@ radar_min_blitz_games = 20
 radar_allow_provisional = false
 radar_notify_interval_min = 60
 radar_output_dir = "lichess_bot/local/bot-radar"
-
-# Optional debug fallback for local experiments. If Syzygy paths are configured
-# but unavailable, this can use a separate local engine only in low-piece endings.
-[debug]
-enabled = false
-alternative_engine = "lichess_bot/bin/labzero-debug-endgame"
-alternative_engine_max_pieces = 5
-allow_missing_syzygy_with_alternative_engine = true

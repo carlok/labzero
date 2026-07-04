@@ -51,10 +51,6 @@ def test_config_defaults_and_validation(tmp_path):
     assert cfg.radar_allow_provisional is False
     assert cfg.cancel_stale_outgoing_challenges is True
     assert cfg.opponent_cooldown_sec == 1200
-    assert cfg.debug_enabled is False
-    assert cfg.debug_alternative_engine.endswith("lichess_bot/bin/labzero-debug-endgame")
-    assert cfg.debug_alternative_engine_max_pieces == 5
-    assert cfg.debug_allow_missing_syzygy_with_alternative_engine is True
     assert cfg.chat_rooms == ["player"]
     assert cfg.opening_first_move == "book"
     assert cfg.target_expected_score_min is None
@@ -80,8 +76,6 @@ def test_config_defaults_and_validation(tmp_path):
         make_config(tmp_path, target_expected_score_max=1.1)
     with pytest.raises(ValueError, match="target_expected_score_min must be <="):
         make_config(tmp_path, target_expected_score_min=0.6, target_expected_score_max=0.5)
-    with pytest.raises(ValueError, match="debug"):
-        make_config(tmp_path, debug="yes")
 
     both_rooms = make_config(tmp_path, chat_rooms=["player", "spectator", "player"])
     assert both_rooms.chat_rooms == ["player", "spectator"]
@@ -679,40 +673,6 @@ def test_syzygy_preflight_fails_when_configured_paths_are_missing(tmp_path):
         bot.validate_syzygy_preflight(cfg)
 
 
-def test_syzygy_preflight_allows_missing_paths_with_debug_alternative(tmp_path):
-    alternative = tmp_path / "debug-engine"
-    alternative.write_text("fake engine", encoding="utf-8")
-    cfg = make_config(
-        tmp_path,
-        syzygy_paths=[str(tmp_path / "missing-wdl")],
-        debug={
-            "enabled": True,
-            "alternative_engine": str(alternative),
-            "alternative_engine_max_pieces": 4,
-            "allow_missing_syzygy_with_alternative_engine": True,
-        },
-    )
-
-    assert bot.can_ignore_missing_syzygy_for_debug(cfg) is True
-    bot.validate_syzygy_preflight(cfg)
-
-
-def test_syzygy_preflight_rejects_missing_debug_alternative(tmp_path):
-    cfg = make_config(
-        tmp_path,
-        syzygy_paths=[str(tmp_path / "missing-wdl")],
-        debug={
-            "enabled": True,
-            "alternative_engine": str(tmp_path / "missing-debug-engine"),
-            "allow_missing_syzygy_with_alternative_engine": True,
-        },
-    )
-
-    assert bot.can_ignore_missing_syzygy_for_debug(cfg) is False
-    with pytest.raises(RuntimeError, match="Syzygy path"):
-        bot.validate_syzygy_preflight(cfg)
-
-
 def test_syzygy_preflight_allows_empty_or_existing_paths(tmp_path):
     assert bot.missing_syzygy_paths(make_config(tmp_path)) == []
     existing = tmp_path / "wdl"
@@ -800,54 +760,6 @@ def test_select_polyglot_entry_uses_highest_weight():
     ]
 
     assert bot.select_polyglot_entry(entries).move == chess.Move.from_uci("e2e4")
-
-
-def test_choose_move_uses_debug_engine_for_missing_syzygy_low_piece_position(tmp_path):
-    alternative = tmp_path / "debug-engine"
-    alternative.write_text("fake engine", encoding="utf-8")
-    cfg = make_config(
-        tmp_path,
-        syzygy_paths=[str(tmp_path / "missing-wdl")],
-        debug={
-            "enabled": True,
-            "alternative_engine": str(alternative),
-            "alternative_engine_max_pieces": 5,
-        },
-    )
-    board = chess.Board("8/8/2R5/8/4k3/8/6K1/8 w - - 1 68")
-    primary = FakeEngine("c6c8")
-    debug = FakeEngine("c6e6")
-
-    decision = bot.choose_move(primary, board, chess.WHITE, cfg, {}, debug)
-
-    assert decision.move == chess.Move.from_uci("c6e6")
-    assert decision.source == "debug-engine"
-    assert primary.calls == 0
-    assert debug.calls == 1
-
-
-def test_choose_move_keeps_primary_engine_above_debug_piece_threshold(tmp_path):
-    alternative = tmp_path / "debug-engine"
-    alternative.write_text("fake engine", encoding="utf-8")
-    cfg = make_config(
-        tmp_path,
-        syzygy_paths=[str(tmp_path / "missing-wdl")],
-        debug={
-            "enabled": True,
-            "alternative_engine": str(alternative),
-            "alternative_engine_max_pieces": 3,
-        },
-    )
-    board = chess.Board()
-    primary = FakeEngine("e2e4")
-    debug = FakeEngine("g1f3")
-
-    decision = bot.choose_move(primary, board, chess.WHITE, cfg, {}, debug)
-
-    assert decision.move == chess.Move.from_uci("e2e4")
-    assert decision.source == "engine"
-    assert primary.calls == 1
-    assert debug.calls == 0
 
 
 def test_maybe_chat_ignores_empty_and_api_errors(monkeypatch):
