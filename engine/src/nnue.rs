@@ -9,11 +9,9 @@
 //! Architecture (deliberately simple so a first net is trainable on local
 //! compute and verifiable end-to-end):
 //!   * Inputs: two perspectives (side-to-move, then the opponent). Each
-//!     perspective is a 768-dim sparse vector indexed by
-//!     `rel_color*384 + piece_type*64 + rel_square`, where the board is
-//!     vertically flipped for the black perspective so "our" pieces always sit
-//!     on the low ranks. This is a HalfKP-free, king-bucket-free feature set —
-//!     simple and original.
+//!     perspective is a sparse vector with king-bucketed piece-square rows plus
+//!     compact castling and king-danger rows. These are input bits only; they
+//!     do not add any direct classical centipawn terms.
 //!   * `acc[p] = b_in + sum_active W_in[:, idx]`  (per perspective, dim `H`)
 //!   * `h = clamp(acc, 0, 127)`  (clipped ReLU, quantized activation range)
 //!   * `out = b_out + W_out · concat(h_stm, h_opp)`  (dim `2H` -> scalar)
@@ -33,11 +31,20 @@ use std::env;
 use std::fs;
 use std::sync::{LazyLock, RwLock};
 
-use crate::board::Board;
+use crate::board::{Board, BLACK_OO, BLACK_OOO, WHITE_OO, WHITE_OOO};
 use crate::color::Color;
+use crate::piece::PieceKind;
+use crate::square::{king_attack_bb, piece_index, pop_lsb, Bitboard, Square};
 
-const MAGIC: &[u8; 4] = b"LZN1";
-const NUM_FEATURES: usize = 768;
+const MAGIC: &[u8; 4] = b"LZN2";
+const KING_BUCKETS: usize = 16;
+const BASE_FEATURES: usize = 768;
+const MAIN_FEATURES: usize = KING_BUCKETS * BASE_FEATURES;
+const CASTLING_FEATURES: usize = 4;
+const DANGER_FEATURES: usize = 4;
+const CASTLING_BASE: usize = MAIN_FEATURES;
+const DANGER_BASE: usize = CASTLING_BASE + CASTLING_FEATURES;
+const NUM_FEATURES: usize = MAIN_FEATURES + CASTLING_FEATURES + DANGER_FEATURES;
 
 /// A loaded, quantized network. All weights are integers exported by the host
 /// trainer; inference is pure integer arithmetic for determinism across CPUs.
@@ -95,13 +102,15 @@ fn read_i32_vec(buf: &[u8], off: &mut usize, n: usize) -> Option<Vec<i32>> {
 }
 
 impl Network {
-    /// Parse the `LZN1` binary format. Returns an error string on any
+    /// Parse the `LZN2` binary format. Returns an error string on any
     /// truncation or magic/size mismatch so a bad file fails loudly.
     pub fn from_bytes(buf: &[u8]) -> Result<Network, String> {
         let mut off = 0usize;
         let magic = buf.get(0..4).ok_or("nnue: file too short for magic")?;
         if magic != MAGIC {
-            return Err(format!("nnue: bad magic {magic:?}, expected {MAGIC:?}"));
+            let got = std::str::from_utf8(magic).unwrap_or("<non-utf8>");
+            let expected = std::str::from_utf8(MAGIC).unwrap_or("<non-utf8>");
+            return Err(format!("nnue: bad magic {got}, expected {expected}"));
         }
         off += 4;
         let hidden = read_u32(buf, &mut off).ok_or("nnue: truncated header (hidden)")? as usize;
@@ -142,20 +151,11 @@ impl Network {
     /// Accumulate the active-feature rows for one perspective into `acc`.
     fn accumulate(&self, board: &Board, perspective: Color, acc: &mut [i32]) {
         acc.copy_from_slice(&self.b_in);
-        for sq in 0..64u8 {
-            if let Some(p) = board.piece_at(crate::square::Square(sq)) {
-                let rel_color = if p.color == perspective { 0 } else { 1 };
-                let rel_sq = if perspective == Color::White {
-                    sq as usize
-                } else {
-                    (sq ^ 56) as usize
-                };
-                let idx = rel_color * 384 + p.kind.index() * 64 + rel_sq;
-                let base = idx * self.hidden;
-                let row = &self.w_in[base..base + self.hidden];
-                for (a, &w) in acc.iter_mut().zip(row) {
-                    *a += w as i32;
-                }
+        for idx in active_indices(board, perspective) {
+            let base = idx * self.hidden;
+            let row = &self.w_in[base..base + self.hidden];
+            for (a, &w) in acc.iter_mut().zip(row) {
+                *a += w as i32;
             }
         }
     }
@@ -178,6 +178,97 @@ impl Network {
         }
         (out * 100 / self.out_div as i64) as i32
     }
+}
+
+fn rel_square(sq: Square, perspective: Color) -> usize {
+    if perspective == Color::White {
+        sq.index() as usize
+    } else {
+        (sq.index() ^ 56) as usize
+    }
+}
+
+fn perspective_king_bucket(board: &Board, perspective: Color) -> usize {
+    let rel = rel_square(board.king_square(perspective), perspective);
+    let file_bucket = (rel % 8) / 2;
+    let rank_bucket = (rel / 8) / 2;
+    rank_bucket * 4 + file_bucket
+}
+
+fn piece_feature_index(board: &Board, perspective: Color, sq: Square) -> Option<usize> {
+    let piece = board.piece_at(sq)?;
+    let bucket = perspective_king_bucket(board, perspective);
+    let rel_color = if piece.color == perspective { 0 } else { 1 };
+    let rel_sq = rel_square(sq, perspective);
+    Some(bucket * BASE_FEATURES + rel_color * 384 + piece.kind.index() * 64 + rel_sq)
+}
+
+fn castling_features(board: &Board, perspective: Color, out: &mut Vec<usize>) {
+    let (own_ks, own_qs, enemy_ks, enemy_qs) = match perspective {
+        Color::White => (WHITE_OO, WHITE_OOO, BLACK_OO, BLACK_OOO),
+        Color::Black => (BLACK_OO, BLACK_OOO, WHITE_OO, WHITE_OOO),
+    };
+    for (offset, flag) in [own_ks, own_qs, enemy_ks, enemy_qs].into_iter().enumerate() {
+        if board.castling & flag != 0 {
+            out.push(CASTLING_BASE + offset);
+        }
+    }
+}
+
+fn queen_attacks_ring(board: &Board, queen_bb: Bitboard, ring: Bitboard) -> bool {
+    if queen_bb & ring != 0 {
+        return true;
+    }
+    let occ = board.occupied();
+    let mut queens = queen_bb;
+    while let Some(q) = pop_lsb(&mut queens) {
+        let attacks = crate::magic::bishop_attacks(q, occ) | crate::magic::rook_attacks(q, occ);
+        if attacks & ring != 0 {
+            return true;
+        }
+    }
+    false
+}
+
+fn danger_features(board: &Board, perspective: Color, out: &mut Vec<usize>) {
+    let king = board.king_square(perspective);
+    let enemy = perspective.opposite();
+    if board.in_check(perspective) {
+        out.push(DANGER_BASE);
+    }
+
+    let ring = king_attack_bb(king);
+    let mut attacked_ring_squares = 0usize;
+    let mut ring_scan = ring;
+    while let Some(sq) = pop_lsb(&mut ring_scan) {
+        if board.is_square_attacked(sq, enemy) {
+            attacked_ring_squares += 1;
+        }
+    }
+    if attacked_ring_squares >= 1 {
+        out.push(DANGER_BASE + 1);
+    }
+    if attacked_ring_squares >= 2 {
+        out.push(DANGER_BASE + 2);
+    }
+
+    let queens = board.pieces[piece_index(enemy, PieceKind::Queen)];
+    if queen_attacks_ring(board, queens, ring) {
+        out.push(DANGER_BASE + 3);
+    }
+}
+
+fn active_indices(board: &Board, perspective: Color) -> Vec<usize> {
+    let mut out = Vec::with_capacity(40);
+    for sq in 0..64u8 {
+        if let Some(idx) = piece_feature_index(board, perspective, Square(sq)) {
+            out.push(idx);
+        }
+    }
+    castling_features(board, perspective, &mut out);
+    danger_features(board, perspective, &mut out);
+    debug_assert!(out.iter().all(|&idx| idx < NUM_FEATURES));
+    out
 }
 
 static NET: LazyLock<RwLock<Option<Network>>> = LazyLock::new(|| {
@@ -220,7 +311,7 @@ mod tests {
     use super::*;
     use crate::fen::STARTPOS_FEN;
 
-    /// Build a minimal valid LZN1 buffer with the given weights for testing.
+    /// Build a minimal valid LZN2 buffer with the given weights for testing.
     fn pack(
         hidden: usize,
         w_in: &[i16],
@@ -255,6 +346,25 @@ mod tests {
     }
 
     #[test]
+    fn format_is_lzn2_with_expected_feature_count() {
+        assert_eq!(MAGIC, b"LZN2");
+        assert_eq!(NUM_FEATURES, 12_296);
+        assert_eq!(MAIN_FEATURES, 12_288);
+    }
+
+    #[test]
+    fn rejects_lzn1_magic() {
+        let mut buf = pack(1, &[0; NUM_FEATURES], &[0], &[0, 0], 0, 1);
+        buf[0..4].copy_from_slice(b"LZN1");
+        let err = match Network::from_bytes(&buf) {
+            Ok(_) => panic!("LZN1 buffer should be rejected"),
+            Err(err) => err,
+        };
+        assert!(err.contains("expected"));
+        assert!(err.contains("LZN2"));
+    }
+
+    #[test]
     fn rejects_truncation() {
         let buf = pack(2, &vec![0; NUM_FEATURES * 2], &[0, 0], &[0, 0, 0, 0], 0, 1);
         assert!(Network::from_bytes(&buf[..buf.len() - 3]).is_err());
@@ -274,16 +384,74 @@ mod tests {
         // hidden=1. Set the input weight for the stm-perspective feature of a
         // white pawn on a2 to 10, all biases zero, w_out[0]=2 (stm half),
         // out_div=1. On the startpos with white to move, white pawn a2:
-        //   rel_color=0 (own), type=pawn=0, rel_sq=a2=8 -> idx=8.
+        //   white king e1 -> bucket=2
+        //   rel_color=0 (own), type=pawn=0, rel_sq=a2=8 -> idx=1544.
         // acc_stm[0] gets +10 from that pawn (and 0 from all else since only
-        // idx 8 is non-zero). clamp(10,0,127)=10. opp half weight is 0.
+        // idx 1544 is non-zero). clamp(10,0,127)=10. opp half weight is 0.
         //   out = 0 + 10*2 = 20 ; cp = 20*100/1 ... out_div=100 -> 20.
         let mut w_in = vec![0i16; NUM_FEATURES];
-        w_in[8] = 10; // idx 8 row, hidden=1 so position 8*1+0
+        let idx = 2 * BASE_FEATURES + 8;
+        w_in[idx] = 10; // hidden=1 so position idx*1+0
         let buf = pack(1, &w_in, &[0], &[2, 0], 0, 100);
         let net = Network::from_bytes(&buf).unwrap();
         let board = Board::from_fen(STARTPOS_FEN).unwrap();
-        // Only the a2 pawn lands on idx 8 for the white (stm) perspective.
+        // Only the a2 pawn lands on idx for the white (stm) perspective.
         assert_eq!(net.evaluate(&board), 20);
+    }
+
+    #[test]
+    fn active_indices_stay_in_bounds() {
+        let board = Board::from_fen(STARTPOS_FEN).unwrap();
+        for perspective in [Color::White, Color::Black] {
+            let indices = active_indices(&board, perspective);
+            assert!(!indices.is_empty());
+            assert!(indices.iter().all(|&idx| idx < NUM_FEATURES));
+        }
+    }
+
+    #[test]
+    fn king_bucket_changes_when_only_king_square_changes() {
+        let e1 = Board::from_fen("4k3/8/8/8/8/8/P7/4K3 w - - 0 1").unwrap();
+        let g1 = Board::from_fen("4k3/8/8/8/8/8/P7/6K1 w - - 0 1").unwrap();
+        let pawn = Square::new(0, 1);
+        let idx_e1 = piece_feature_index(&e1, Color::White, pawn).unwrap();
+        let idx_g1 = piece_feature_index(&g1, Color::White, pawn).unwrap();
+        assert_ne!(idx_e1, idx_g1);
+        assert_eq!(idx_e1, 2 * BASE_FEATURES + 8);
+        assert_eq!(idx_g1, 3 * BASE_FEATURES + 8);
+    }
+
+    #[test]
+    fn black_perspective_uses_vertical_normalization() {
+        let board = Board::from_fen("4k3/8/8/8/8/8/p7/4K3 b - - 0 1").unwrap();
+        let pawn = Square::new(0, 1);
+        let idx = piece_feature_index(&board, Color::Black, pawn).unwrap();
+        assert_eq!(idx, 2 * BASE_FEATURES + 48);
+    }
+
+    #[test]
+    fn castling_features_are_perspective_relative() {
+        let board = Board::from_fen("r3k2r/8/8/8/8/8/8/R3K2R w Kq - 0 1").unwrap();
+        let white = active_indices(&board, Color::White);
+        assert!(white.contains(&(CASTLING_BASE)));
+        assert!(!white.contains(&(CASTLING_BASE + 1)));
+        assert!(!white.contains(&(CASTLING_BASE + 2)));
+        assert!(white.contains(&(CASTLING_BASE + 3)));
+
+        let black = active_indices(&board, Color::Black);
+        assert!(!black.contains(&(CASTLING_BASE)));
+        assert!(black.contains(&(CASTLING_BASE + 1)));
+        assert!(black.contains(&(CASTLING_BASE + 2)));
+        assert!(!black.contains(&(CASTLING_BASE + 3)));
+    }
+
+    #[test]
+    fn check_and_king_danger_features_activate() {
+        let board = Board::from_fen("4k3/8/8/8/8/8/4q3/4K3 w - - 0 1").unwrap();
+        let white = active_indices(&board, Color::White);
+        assert!(white.contains(&DANGER_BASE));
+        assert!(white.contains(&(DANGER_BASE + 1)));
+        assert!(white.contains(&(DANGER_BASE + 2)));
+        assert!(white.contains(&(DANGER_BASE + 3)));
     }
 }

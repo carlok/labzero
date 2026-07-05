@@ -2,8 +2,8 @@
 """Portable (MPS/CUDA/CPU) trainer for labzero's original self-play NNUE.
 
 Reads labzero self-play data (`fen;result;cp`, side-to-move relative, produced
-by `labzero selfplay`), trains the two-perspective 768->H->1 net defined in
-`engine/src/nnue.rs`, quantizes it, and exports an `LZN1` file the engine loads
+by `labzero selfplay`), trains the two-perspective NNUE net defined in
+`engine/src/nnue.rs`, quantizes it, and exports an `LZN2` file the engine loads
 via `LABZERO_NNUE` / the `NnueFile` UCI option. Verify any exported net against
 the engine with `scripts/host-nnue-verify.sh` before trusting it.
 
@@ -12,7 +12,8 @@ no external engine games or weights (docs/originality_policy.md).
 
 Resumable: a checkpoint (model + optimizer + epoch) is written every epoch to
 `--ckpt`; rerunning with the same `--ckpt` resumes from the last completed
-epoch, so a shutdown loses at most one epoch.
+epoch and treats `--epochs N` as N additional epochs, so a shutdown loses at
+most one epoch.
 
 Device: picks MPS (Apple Silicon) -> CUDA -> CPU automatically; the same code
 runs on all three. Inference in the engine stays CPU-SIMD integer; the GPU is
@@ -129,11 +130,11 @@ def build_model(hidden: int):
 
 
 def quantize_and_export(model, out_path: str):
-    """Quantize the float model to integers and write the LZN1 file."""
+    """Quantize the float model to integers and write the LZN2 file."""
     import torch
 
     with torch.no_grad():
-        w = model.emb.weight.detach().cpu().tolist()  # [768][H]
+        w = model.emb.weight.detach().cpu().tolist()  # [NUM_FEATURES][H]
         b1 = model.b_in.detach().cpu().tolist()  # [H]
         w2 = model.out.weight.detach().cpu().reshape(-1).tolist()  # [2H]
         b2 = float(model.out.bias.detach().cpu().item())
@@ -206,15 +207,26 @@ def main():
     ckpt_path = Path(args.ckpt)
     if ckpt_path.exists():
         state = torch.load(ckpt_path, map_location=device)
-        if state.get("hidden") == args.hidden:
-            model.load_state_dict(state["model"])
-            opt.load_state_dict(state["opt"])
-            start_epoch = state["epoch"]
-            print(f"resumed from {ckpt_path} at epoch {start_epoch}")
-        else:
+        if state.get("hidden") != args.hidden:
             print("checkpoint hidden size differs; starting fresh", file=sys.stderr)
+        elif state.get("num_features") not in (None, fmt.NUM_FEATURES):
+            print(
+                f"checkpoint feature count {state.get('num_features')} "
+                f"differs from current {fmt.NUM_FEATURES}; starting fresh",
+                file=sys.stderr,
+            )
+        else:
+            try:
+                model.load_state_dict(state["model"])
+                opt.load_state_dict(state["opt"])
+            except RuntimeError as exc:
+                print(f"checkpoint is incompatible ({exc}); starting fresh", file=sys.stderr)
+            else:
+                start_epoch = state["epoch"]
+                print(f"resumed from {ckpt_path} at epoch {start_epoch}")
 
-    for epoch in range(start_epoch, args.epochs):
+    end_epoch = start_epoch + args.epochs
+    for epoch in range(start_epoch, end_epoch):
         model.train()
         perm = torch.randperm(n)
         total = 0.0
@@ -230,10 +242,11 @@ def main():
             opt.step()
             total += loss.item() * len(sel)
         avg = total / n
-        print(f"epoch {epoch + 1}/{args.epochs} loss={avg:.5f}")
+        print(f"epoch {epoch + 1}/{end_epoch} loss={avg:.5f}")
         torch.save(
             {"model": model.state_dict(), "opt": opt.state_dict(),
-             "epoch": epoch + 1, "hidden": args.hidden},
+             "epoch": epoch + 1, "hidden": args.hidden,
+             "num_features": fmt.NUM_FEATURES, "format_magic": fmt.MAGIC.decode("ascii")},
             ckpt_path,
         )
 

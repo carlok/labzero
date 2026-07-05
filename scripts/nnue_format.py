@@ -4,18 +4,20 @@
 This is the single source of truth, on the Python side, for:
   * feature extraction (FEN -> active input indices, per perspective),
   * the quantization scheme, and
-  * the `LZN1` binary layout the Rust engine (`engine/src/nnue.rs`) reads.
+  * the `LZN2` binary layout the Rust engine (`engine/src/nnue.rs`) reads.
 
 It deliberately re-implements the *exact* integer forward pass the engine uses
 so the trainer can be checked against the engine bit-for-bit (see
 `scripts/host-nnue-verify.sh`). If you change anything here, change
 `engine/src/nnue.rs` to match, and vice versa.
 
-Feature index for a piece (color c, type t in 0..5, square sq in 0..63) from a
-given perspective P (chess.WHITE / chess.BLACK):
+Main feature index for a piece (color c, type t in 0..5, square sq in 0..63)
+from a given perspective P (chess.WHITE / chess.BLACK):
     rel_color = 0 if c == P else 1
     rel_sq    = sq if P == WHITE else sq ^ 56     # vertical flip
-    idx       = rel_color*384 + t*64 + rel_sq
+    king_sq   = board.king(P), normalized the same way
+    bucket    = (king_rank//2)*4 + (king_file//2)
+    idx       = bucket*768 + rel_color*384 + t*64 + rel_sq
 Square index matches python-chess and the engine (a1 = 0, rank*8 + file);
 piece type t = python-chess piece_type - 1 (pawn..king -> 0..5).
 """
@@ -25,10 +27,18 @@ from __future__ import annotations
 import struct
 import sys
 
-import chess
+try:
+    import chess
+except ImportError:  # pragma: no cover - exercised in minimal host Python envs
+    chess = None  # type: ignore[assignment]
 
-MAGIC = b"LZN1"
-NUM_FEATURES = 768
+MAGIC = b"LZN2"
+KING_BUCKETS = 16
+BASE_FEATURES = 768
+MAIN_FEATURES = KING_BUCKETS * BASE_FEATURES
+CASTLING_BASE = MAIN_FEATURES
+DANGER_BASE = CASTLING_BASE + 4
+NUM_FEATURES = MAIN_FEATURES + 8
 
 # Quantization constants (mirrored in the trainer):
 #   activations are scaled so 1.0 <-> QA, input weights/biases by QA, output
@@ -39,19 +49,66 @@ QW_OUT = 64
 OUT_DIV = QA * QW_OUT  # 8128
 
 
+def _require_chess():
+    if chess is None:
+        raise ImportError("python-chess is required for NNUE feature extraction")
+    return chess
+
+
 def active_indices(board: chess.Board, perspective: bool) -> list[int]:
     """Active feature indices for one perspective of `board`."""
+    _require_chess()
     out = []
+    king_sq = board.king(perspective)
+    if king_sq is None:
+        raise ValueError("board has no perspective king")
+    rel_king = king_sq if perspective == chess.WHITE else king_sq ^ 56
+    king_file = chess.square_file(rel_king)
+    king_rank = chess.square_rank(rel_king)
+    king_bucket = (king_rank // 2) * 4 + (king_file // 2)
     for sq, piece in board.piece_map().items():
         rel_color = 0 if piece.color == perspective else 1
         rel_sq = sq if perspective == chess.WHITE else sq ^ 56
         t = piece.piece_type - 1  # PAWN(1)->0 .. KING(6)->5
-        out.append(rel_color * 384 + t * 64 + rel_sq)
+        out.append(king_bucket * BASE_FEATURES + rel_color * 384 + t * 64 + rel_sq)
+
+    rights = (
+        board.has_kingside_castling_rights(perspective),
+        board.has_queenside_castling_rights(perspective),
+        board.has_kingside_castling_rights(not perspective),
+        board.has_queenside_castling_rights(not perspective),
+    )
+    for offset, active in enumerate(rights):
+        if active:
+            out.append(CASTLING_BASE + offset)
+
+    enemy = not perspective
+    if board.is_attacked_by(enemy, king_sq):
+        out.append(DANGER_BASE)
+
+    ring = chess.BB_KING_ATTACKS[king_sq]
+    attacked_ring = 0
+    for sq in chess.scan_forward(ring):
+        if board.is_attacked_by(enemy, sq):
+            attacked_ring += 1
+    if attacked_ring >= 1:
+        out.append(DANGER_BASE + 1)
+    if attacked_ring >= 2:
+        out.append(DANGER_BASE + 2)
+
+    enemy_queens = int(board.pieces(chess.QUEEN, enemy))
+    if enemy_queens & ring:
+        out.append(DANGER_BASE + 3)
+    else:
+        for q in chess.scan_forward(enemy_queens):
+            if board.attacks_mask(q) & ring:
+                out.append(DANGER_BASE + 3)
+                break
     return out
 
 
 def pack(net: dict) -> bytes:
-    """Serialize a quantized net dict to the LZN1 byte layout."""
+    """Serialize a quantized net dict to the LZN2 byte layout."""
     h = int(net["hidden"])
     w_in = net["w_in"]
     b_in = net["b_in"]
@@ -150,20 +207,25 @@ def random_net(hidden: int, seed: int) -> dict:
 
 
 def _main(argv: list[str]) -> int:
-    if len(argv) >= 5 and argv[1] == "random-net":
-        hidden, seed, out_path = int(argv[2]), int(argv[3]), argv[4]
+    if len(argv) in (4, 5) and argv[1] == "random-net":
+        hidden = int(argv[2])
+        if len(argv) == 4:
+            seed, out_path = 1, argv[3]
+        else:
+            seed, out_path = int(argv[3]), argv[4]
         with open(out_path, "wb") as f:
             f.write(pack(random_net(hidden, seed)))
         print(f"wrote random net hidden={hidden} -> {out_path}")
         return 0
     if len(argv) >= 4 and argv[1] == "forward":
+        chess_mod = _require_chess()
         net = unpack(open(argv[2], "rb").read())
-        board = chess.Board(argv[3])
+        board = chess_mod.Board(argv[3])
         print(int_forward(net, board))
         return 0
     print(
         "usage:\n"
-        "  nnue_format.py random-net <hidden> <seed> <out.nnue>\n"
+        "  nnue_format.py random-net <hidden> [seed] <out.nnue>\n"
         "  nnue_format.py forward <net.nnue> <fen>",
         file=sys.stderr,
     )
