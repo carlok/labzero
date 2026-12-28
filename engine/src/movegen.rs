@@ -23,7 +23,9 @@ impl MoveList {
     #[inline]
     pub fn new() -> Self {
         Self {
-            moves: [MaybeUninit::uninit(); 256],
+            // SAFETY: an array of `MaybeUninit` needs no initialisation. Writing
+            // `[uninit(); 256]` instead makes the compiler clear the whole list.
+            moves: unsafe { MaybeUninit::uninit().assume_init() },
             len: 0,
         }
     }

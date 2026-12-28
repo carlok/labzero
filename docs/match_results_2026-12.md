@@ -82,3 +82,26 @@ the increment.
 | share 1/12 vs 1/24 | 49.1% | −6 [−23, +10] | 8% vs 20% |
 
 Unused time at the end costs nothing measurable, so 1/24 stays.
+
+## Speed, and how much the training data matters
+
+The same search, faster: move lists are no longer cleared before use, and the
+network input is no longer rebuilt from every piece when a king changes zone.
+Move, score, depth and node count are identical in 176 test positions. Time for
+the same nodes fell by 18% on an M3 Pro and by about 12% on the Lichess bot's
+server (a Skylake virtual machine).
+
+Three 256-wide networks trained from scratch with equal effort (76 million
+samples each) on different amounts of the same data, 1,500 games per row at
+10,000 nodes per move:
+
+| Match | Score | Elo |
+|-------|------:|-----|
+| All data (15.2M positions) vs a quarter | 63.5% | +96 [+80, +112] |
+| All data vs half | 54.3% | +30 [+16, +44] |
+
+29% more nodes (25,700 vs 20,000) scored 61.5% over 1,400 games: +81 [+67, +96].
+Searches this short exaggerate the effect.
+
+Tried on the server without success: 2 MB memory pages for the hash table (the
+system could supply only 44 of 256 MB) and an AVX-512 build (slower).

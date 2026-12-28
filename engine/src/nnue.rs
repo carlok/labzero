@@ -1,13 +1,16 @@
 //! Evaluation network (format LZC2), trained by `scripts/nnue-train.py`.
 //!
 //! Inputs are the 768 piece-square facts seen from each side, mirrored
-//! left-right so that side's own king stands on files a-d, with separate weights
-//! for each zone that king can be in. Both views go
-//! through one shared layer; the two hidden vectors (side to move first) pass a
-//! squared clipped ReLU into one linear output chosen by the piece count.
+//! left-right so that side's own king stands on files a-d. A network may have
+//! separate weights for each zone that king can be in; the embedded one has a
+//! single set. Both views go through one shared layer; the two hidden vectors
+//! (side to move first) pass a squared clipped ReLU into one linear output
+//! chosen by the piece count.
 //!
 //! Moving a piece changes only a few inputs, so the hidden sums
 //! ("accumulators") are carried along the search line and updated on demand.
+//! When a king changes zone or crosses the middle of the board, the sums start
+//! again from the last ones seen for that king position.
 
 use std::sync::{LazyLock, RwLock};
 
@@ -16,13 +19,12 @@ use crate::color::Color;
 use crate::make_unmake::{castle_rook_squares, Undo};
 use crate::mov::MoveKind;
 use crate::piece::{Piece, PieceKind};
-use crate::square::{pop_lsb, Square};
+use crate::square::{piece_index, pop_lsb, Bitboard, Square};
 
 pub const HIDDEN: usize = 256;
 const BUCKETS: usize = 8;
 /// King zones: b1-corner, centre of the back rank, second rank, further up.
 const ZONES: usize = 4;
-const INPUTS: usize = 768 * ZONES;
 const QA: i32 = 255;
 const QB: i32 = 64;
 const SCALE: i32 = 400;
@@ -32,6 +34,8 @@ const SCALE: i32 = 400;
 struct Row([i16; HIDDEN]);
 
 pub struct Network {
+    /// King zones with weights of their own: 1 or `ZONES`.
+    zones: usize,
     input: Vec<Row>,
     bias: Row,
     output: Vec<[Row; 2]>,
@@ -71,14 +75,23 @@ impl Network {
             *v = i32::from_le_bytes(*c);
         }
         Ok(Self {
-            // A network without zones uses the same weights in all of them.
-            input: (0..INPUTS).map(|i| row(i % inputs)).collect(),
+            zones,
+            input: (0..inputs).map(row).collect(),
             bias: row(inputs),
             output: (0..BUCKETS)
                 .map(|b| [row(inputs + 1 + 2 * b), row(inputs + 2 + 2 * b)])
                 .collect(),
             output_bias,
         })
+    }
+
+    /// Which weights apply; without zones only the mirroring matters.
+    #[inline(always)]
+    fn view(&self, king: KingView) -> KingView {
+        KingView {
+            zone: if self.zones == 1 { 0 } else { king.zone },
+            ..king
+        }
     }
 
     fn output(&self, own: &Row, opp: &Row, pieces: u32) -> i32 {
@@ -210,6 +223,23 @@ struct Frame {
 pub struct AccStack {
     frames: Vec<Frame>,
     top: usize,
+    /// The last input state for each perspective, king zone and mirroring.
+    saved: Vec<Saved>,
+}
+
+/// An accumulator without the bias, and the pieces it adds up. When a king
+/// changes zone, only the pieces that differ have to be applied.
+#[derive(Clone)]
+struct Saved {
+    acc: Row,
+    pieces: [Bitboard; 12],
+}
+
+impl Saved {
+    const EMPTY: Self = Self {
+        acc: Row([0; HIDDEN]),
+        pieces: [0; 12],
+    };
 }
 
 impl AccStack {
@@ -223,11 +253,14 @@ impl AccStack {
         Self {
             frames: vec![empty; depth + 2],
             top: 0,
+            saved: vec![Saved::EMPTY; 2 * ZONES * 2],
         }
     }
 
     pub fn reset(&mut self, board: &Board) {
         self.top = 0;
+        // The network may have been replaced since the last search.
+        self.saved.fill(Saved::EMPTY);
         self.frames[0].ready = [false; 2];
         self.frames[0].king = [
             king_view(board, Color::White),
@@ -297,11 +330,11 @@ impl AccStack {
 
     fn prepare(&mut self, net: &Network, board: &Board, view: Color) {
         let v = view.index();
-        let king = self.frames[self.top].king[v];
+        let king = net.view(self.frames[self.top].king[v]);
         // Find the closest usable ancestor.
         let mut at = self.top;
         while !self.frames[at].ready[v] {
-            if at == 0 || self.frames[at - 1].king[v] != king || self.top - at > 12 {
+            if at == 0 || net.view(self.frames[at - 1].king[v]) != king || self.top - at > 12 {
                 return self.refresh(net, board, view);
             }
             at -= 1;
@@ -349,18 +382,40 @@ impl AccStack {
         }
     }
 
+    /// Bring the saved state for this king zone up to date and use it.
     fn refresh(&mut self, net: &Network, board: &Board, view: Color) {
         let v = view.index();
         let f = &mut self.frames[self.top];
-        let acc = &mut f.acc[v];
-        acc.0 = net.bias.0;
-        let mut occ = board.occupied();
-        while let Some(sq) = pop_lsb(&mut occ) {
-            let piece = board.piece_at(sq).expect("occupied");
-            let row = &net.input[feature(piece, sq, view, f.king[v])];
-            for (a, w) in acc.0.iter_mut().zip(&row.0) {
-                *a = a.wrapping_add(*w);
+        let king = net.view(f.king[v]);
+        let saved = &mut self.saved[(v * ZONES + king.zone as usize) * 2 + king.mirror as usize];
+        let acc = &mut saved.acc.0;
+        for color in [Color::White, Color::Black] {
+            for kind in PieceKind::ALL {
+                let piece = Piece::new(color, kind);
+                let old = &mut saved.pieces[piece_index(color, kind)];
+                let now = board.pieces[piece_index(color, kind)];
+                let (mut added, mut removed) = (now & !*old, *old & !now);
+                *old = now;
+                while let Some(sq) = pop_lsb(&mut added) {
+                    for (a, w) in acc
+                        .iter_mut()
+                        .zip(&net.input[feature(piece, sq, view, king)].0)
+                    {
+                        *a = a.wrapping_add(*w);
+                    }
+                }
+                while let Some(sq) = pop_lsb(&mut removed) {
+                    for (a, w) in acc
+                        .iter_mut()
+                        .zip(&net.input[feature(piece, sq, view, king)].0)
+                    {
+                        *a = a.wrapping_sub(*w);
+                    }
+                }
             }
+        }
+        for ((out, a), b) in f.acc[v].0.iter_mut().zip(acc.iter()).zip(&net.bias.0) {
+            *out = a.wrapping_add(*b);
         }
         f.ready[v] = true;
     }
@@ -379,9 +434,35 @@ mod tests {
     use super::*;
     use crate::movegen::generate_legal_moves;
 
+    /// A small-weight network with its own random weights in every king zone.
+    fn zoned_network() -> Network {
+        let mut seed = 99u64;
+        let mut file = b"LZC2".to_vec();
+        for word in [HIDDEN, BUCKETS, ZONES] {
+            file.extend((word as u32).to_le_bytes());
+        }
+        for _ in 0..(768 * ZONES + 1 + 2 * BUCKETS) * HIDDEN {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695);
+            file.extend(((seed >> 40) as i16 % 90).to_le_bytes());
+        }
+        file.extend([0; BUCKETS * 4]);
+        Network::from_bytes(&file).unwrap()
+    }
+
     #[test]
     fn incremental_updates_match_full_evaluation() {
-        let Some(net) = active() else { return };
+        if let Some(net) = active() {
+            check_incremental_updates(net);
+        }
+        check_incremental_updates(&zoned_network());
+    }
+
+    fn check_incremental_updates(net: &Network) {
+        let from_scratch = |board: &Board| {
+            let mut stack = AccStack::new(0);
+            stack.reset(board);
+            stack.evaluate(net, board)
+        };
         let mut seed = 7u64;
         for fen in [
             "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
@@ -403,8 +484,8 @@ mod tests {
                 // Skip some evaluations so that several deltas queue up.
                 if ply % 3 != 1 {
                     assert_eq!(
-                        Some(stack.evaluate(net, &board)),
-                        evaluate(&board),
+                        stack.evaluate(net, &board),
+                        from_scratch(&board),
                         "{fen} {ply}"
                     );
                 }

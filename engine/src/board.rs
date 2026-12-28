@@ -68,14 +68,7 @@ impl Board {
             self.pieces[..6].iter().fold(0, |a, b| a | b),
             self.pieces[6..].iter().fold(0, |a, b| a | b),
         ];
-        for kind in [
-            PieceKind::Pawn,
-            PieceKind::Knight,
-            PieceKind::Bishop,
-            PieceKind::Rook,
-            PieceKind::Queen,
-            PieceKind::King,
-        ] {
+        for kind in PieceKind::ALL {
             for color in [Color::White, Color::Black] {
                 let idx = crate::square::piece_index(color, kind);
                 let mut b = self.pieces[idx];

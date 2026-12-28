@@ -1120,7 +1120,8 @@ impl Picker {
             noisy_only: false,
             skip_quiets: false,
             list: MoveList::new(),
-            scores: [MaybeUninit::uninit(); 256],
+            // SAFETY: as in `MoveList::new`.
+            scores: unsafe { MaybeUninit::uninit().assume_init() },
             next: 0,
             bad: MoveList::new(),
         }

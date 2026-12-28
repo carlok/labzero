@@ -11,6 +11,16 @@ pub enum PieceKind {
 }
 
 impl PieceKind {
+    /// Every kind, in `index` order.
+    pub const ALL: [Self; 6] = [
+        PieceKind::Pawn,
+        PieceKind::Knight,
+        PieceKind::Bishop,
+        PieceKind::Rook,
+        PieceKind::Queen,
+        PieceKind::King,
+    ];
+
     pub fn index(self) -> usize {
         match self {
             PieceKind::Pawn => 0,
