@@ -1,3 +1,4 @@
+import asyncio
 import json
 import threading
 from dataclasses import dataclass, replace
@@ -1091,6 +1092,42 @@ def test_choose_move_passes_ponder_and_game(tmp_path, ponder):
     bot.choose_move(engine, chess.Board(), chess.WHITE, make_config(tmp_path, ponder=ponder), {}, "game1")
     assert engine.kwargs["ponder"] is ponder
     assert engine.kwargs["game"] == "game1"
+
+
+@pytest.mark.parametrize("ponder, clock_ms, stops", [(True, 15_300, 1), (True, 60_000, 0), (False, 15_300, 0)])
+def test_low_clock_cap_ends_pondering_first(tmp_path, ponder, clock_ms, stops):
+    # After a ponder hit the engine would keep the limits of the previous move.
+    calls: list[str] = []
+
+    class Engine(FakeEngine):
+        def ping(self):
+            calls.append("ping")
+
+        def play(self, board, limit, **kwargs):
+            calls.append("play")
+            return super().play(board, limit, **kwargs)
+
+    state = {"wtime": clock_ms, "btime": 60_000, "winc": 2_000, "binc": 2_000}
+    bot.choose_move(Engine("e2e4"), chess.Board(), chess.WHITE, make_config(tmp_path, ponder=ponder), state, "g")
+    assert calls == ["ping"] * stops + ["play"]
+
+
+def test_choose_move_asks_again_when_the_engine_is_late(tmp_path):
+    limits: list[chess.engine.Limit] = []
+
+    class LateEngine(FakeEngine):
+        def play(self, board, limit, **kwargs):
+            limits.append(limit)
+            if len(limits) == 1:
+                raise asyncio.TimeoutError
+            return super().play(board, limit, **kwargs)
+
+    engine = LateEngine("e2e4")
+    state = {"wtime": 60_000, "btime": 60_000, "winc": 2_000, "binc": 2_000}
+    decision = bot.choose_move(engine, chess.Board(), chess.WHITE, make_config(tmp_path, ponder=True), state, "g")
+    assert decision.move == chess.Move.from_uci("e2e4")
+    assert limits[1].time == bot.LATE_ENGINE_MOVE_SEC
+    assert engine.kwargs["game"] == "g"
 
 
 def test_pondering_stops_when_the_game_ends(monkeypatch, tmp_path):

@@ -8,6 +8,7 @@ from ``lichess_bot/bin/`` and keeps foreground status visible while games run.
 from __future__ import annotations
 
 import argparse
+import asyncio
 import contextlib
 import datetime as dt
 import io
@@ -1140,6 +1141,10 @@ def engine_limit(cfg: BotConfig, board: chess.Board, state: dict[str, Any] | Non
     )
 
 
+# Think this long when the engine has already overrun its time once.
+LATE_ENGINE_MOVE_SEC = 0.3
+
+
 def low_clock_movetime_cap(own_clock_sec: float | None) -> float | None:
     if own_clock_sec is None:
         return None
@@ -1594,14 +1599,18 @@ def choose_move(
     move = syzygy_move(board, cfg)
     if move is not None:
         return MoveDecision(move=move, source="tablebase")
-    # With `ponder` the engine goes on thinking until the next call for this game.
-    result = engine.play(
-        board,
-        engine_limit(cfg, board, game_state),
-        game=game_id,
-        info=chess.engine.INFO_SCORE,
-        ponder=cfg.ponder,
-    )
+    limit = engine_limit(cfg, board, game_state)
+    if cfg.ponder and limit.time is not None:
+        # After a ponder hit the engine keeps the limits of the previous move, so
+        # a cap on this move only holds if the search starts again.
+        stop_pondering(engine)
+    try:
+        # With `ponder` the engine goes on thinking until the next call for this game.
+        result = engine.play(board, limit, game=game_id, info=chess.engine.INFO_SCORE, ponder=cfg.ponder)
+    except asyncio.TimeoutError:
+        log("API", f"engine is late in {game_id}; asking for a quick move", Color.GRAY)
+        quick = chess.engine.Limit(time=LATE_ENGINE_MOVE_SEC)
+        result = engine.play(board, quick, game=game_id, info=chess.engine.INFO_SCORE, ponder=False)
     if result.move is None:
         raise RuntimeError("no move from engine")
     score_cp = score_for_color(result.info, color)
@@ -1613,7 +1622,7 @@ def stop_pondering(engine: chess.engine.SimpleEngine) -> None:
     try:
         engine.ping()
     except Exception as exc:
-        log("API", f"engine did not answer after the game: {describe_error(exc)}", Color.GRAY)
+        log("API", f"engine did not stop pondering: {describe_error(exc)}", Color.GRAY)
 
 
 def save_pgn(
