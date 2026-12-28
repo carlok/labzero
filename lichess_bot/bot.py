@@ -2357,6 +2357,12 @@ def challenge_cooldown_seconds(exc: Exception) -> int | None:
     return None
 
 
+def is_own_daily_limit(exc: Exception, account_id: str) -> bool:
+    """Whether Lichess says that we, not the opponent, played too many bots today."""
+    detail = str(exc).lower()
+    return "against other bots today" in detail and account_id.lower() in detail
+
+
 class ChallengeQuota:
     def __init__(self, path: str, daily_limit: int, margin: int) -> None:
         self.path = Path(path)
@@ -2475,9 +2481,10 @@ def challenge_loop(
 ) -> None:
     blocked_until: dict[str, float] = {}
     pending_challenges: dict[str, dict[str, Any]] = {}
+    paused_until = 0.0
     quota.log_status()
     while not state.stop.is_set():
-        if state.active_count() == 0:
+        if state.active_count() == 0 and time.time() >= paused_until:
             now = time.time()
             for username, pending in list(pending_challenges.items()):
                 if float(pending.get("cancel_after", 0)) > now:
@@ -2543,11 +2550,18 @@ def challenge_loop(
                     except Exception as exc:
                         state.release_reserved_slot(reservation_key)
                         cooldown = challenge_cooldown_seconds(exc)
+                        if cooldown is not None and is_own_daily_limit(exc, account_id):
+                            paused_until = now + cooldown
+                            log("CHALLENGE", f"Lichess daily limit reached; no challenges for {cooldown // 60}m", Color.YELLOW)
+                            challenged = True
+                            break
                         if cooldown is not None:
                             blocked_until[username_key] = now + cooldown
                             log("CHALLENGE", f"skipping {username} for {cooldown // 60}m: {describe_error(exc)}", Color.YELLOW)
                         else:
                             log("API", f"challenge to {username} failed: {describe_error(exc)}", Color.GRAY)
+                            if "HTTP 429" in str(exc):
+                                break
                         if attempts >= cfg.max_challenge_attempts_per_cycle:
                             break
                 if not challenged:

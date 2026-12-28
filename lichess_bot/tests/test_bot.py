@@ -1393,6 +1393,43 @@ def test_challenge_cooldown_seconds_parses_rate_limit():
     assert bot.challenge_cooldown_seconds(Exception("other error")) is None
 
 
+@pytest.mark.parametrize(
+    ("error", "sent_to", "naps"),
+    [
+        # Our own daily limit: nobody else is tried until the wait is over.
+        ('HTTP 429 {"error":"Self played 100 games against other bots today","ratelimit":{"seconds":200}}', 1, 3),
+        # The opponent's limit: the next opponent is tried at once.
+        ('HTTP 429 {"error":"%s played 100 games against other bots today","ratelimit":{"seconds":200}}', 3, 1),
+        # Too many requests: this round ends.
+        ("HTTP 429 Too Many Requests", 1, 1),
+    ],
+)
+def test_challenge_loop_respects_lichess_limits(monkeypatch, tmp_path, error, sent_to, naps):
+    cfg = make_config(tmp_path, challenge_interval_sec=60)
+    state = bot.RuntimeState()
+    quota = bot.ChallengeQuota(str(tmp_path / "quota.json"), 100, 3)
+    clock = [1000.0]
+    tried = []
+    users = [{"username": f"Bot{i}", "perfs": {"blitz": {"rating": 2000, "games": 99}}} for i in range(3)]
+    monkeypatch.setattr(bot.time, "time", lambda: clock[0])
+    monkeypatch.setattr(bot, "own_strength", lambda token, cfg: 2000)
+    monkeypatch.setattr(bot, "online_bots", lambda token: users)
+
+    def send(token, username, cfg):
+        tried.append(username)
+        raise bot.ApiError(error.replace("%s", username))
+
+    def sleep(seconds):
+        clock[0] += seconds
+        if clock[0] >= 1000 + 60 * naps:
+            state.stop.set()
+
+    monkeypatch.setattr(bot, "send_challenge", send)
+    monkeypatch.setattr(bot.time, "sleep", sleep)
+    bot.challenge_loop("token", "self", cfg, state, quota)
+    assert len(tried) == sent_to
+
+
 def test_challenge_id_from_response_shapes():
     assert bot.challenge_id_from_response({"challenge": {"id": "abc123"}}) == "abc123"
     assert bot.challenge_id_from_response({"id": "def456"}) == "def456"
