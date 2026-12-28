@@ -1,6 +1,7 @@
 //! Search limits and clock handling, shared between the UCI thread and the
 //! search so that `stop` and `ponderhit` take effect while thinking.
 
+use crate::tune::{ClockHard, ClockInc, ClockMoves};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::time::Instant;
 
@@ -117,12 +118,17 @@ impl Budget {
         };
         let (time, inc) = (time?, inc.unwrap_or(0));
         let usable = time.saturating_sub(30.min(time / 4)).max(1);
-        let moves = tc.movestogo.map_or(24, |m| m.max(1) as u64).min(left);
-        let share = (usable / moves + inc * 3 / 4).min(usable * 3 / 4).max(1);
+        let moves = tc
+            .movestogo
+            .map_or(ClockMoves.get() as u64, |m| m.max(1) as u64)
+            .min(left);
+        let share = (usable / moves + inc * ClockInc.get() as u64 / 100)
+            .min(usable * 3 / 4)
+            .max(1);
         let hard = if moves == 1 {
             share
         } else {
-            (share * 4).min(usable / 2)
+            (share * ClockHard.get() as u64).min(usable / 2)
         };
         Some(Self {
             floor: 0,

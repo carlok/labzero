@@ -62,6 +62,9 @@ params! {
     CorrCont = 47, 0, 300;
     QsMargin = 203, 50, 600;
     CorrSide = 60, 0, 300;
+    ClockMoves = 24, 6, 60;
+    ClockInc = 75, 0, 100;
+    ClockHard = 4, 1, 12;
 }
 
 /// Set by name; false when unknown or out of range.

@@ -69,3 +69,16 @@ the match script. "A" is a private merge of many books (58.6 million entries);
 
 A book helps against the same engine without one, but no gain is visible against
 Stockfish.
+
+## Spending the clock
+
+A miniature 3+2 (4 s + 44 ms per move, one thread), 600 games per row. "Share" is
+the part of the remaining clock planned for one move, on top of three quarters of
+the increment.
+
+| Setting | Score | Elo | Median clock left at the end |
+|---------|------:|-----|-----------------------------:|
+| share 1/17 vs 1/24 | 49.8% | −2 [−17, +13] | 13% vs 21% |
+| share 1/12 vs 1/24 | 49.1% | −6 [−23, +10] | 8% vs 20% |
+
+Unused time at the end costs nothing measurable, so 1/24 stays.

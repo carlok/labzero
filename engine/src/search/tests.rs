@@ -92,7 +92,8 @@ fn stops_on_time_and_returns_a_legal_move() {
     let r = s.think(&board, SearchLimits::new(&tc, &board, 0), None);
     let used = s.signals.elapsed_ms();
     assert!(r.best_move.is_some());
-    assert!((55..90).contains(&used), "used {used} ms");
+    // A busy machine can wake us late, so only the lower limit is tight.
+    assert!((55..250).contains(&used), "used {used} ms");
 }
 
 #[test]

@@ -7,7 +7,11 @@
 //!     [--conc 8] [--window 100] [--bank 6000] [--sprt 0,5] [--out log]
 //!     [--a-opt Name=Value]... [--b-opt Name=Value]... [--a-go movetime|bank|nodes:N]
 //!     [--b-go ...] [--a-ponder] [--b-ponder] [--pgn file]
-//!     [--spsa <params>]
+//!     [--spsa <params>] [--inc 33 [--lag 5]]
+//!
+//! With `--inc`, the clock is an ordinary one instead: `--bank` ms for the game
+//! plus `--inc` ms per move. Engines are told `--lag` ms less, as the Lichess bot
+//! does.
 //!
 //! With `--spsa`, both sides run engine A and `--games` games tune the
 //! parameters listed in the file, one `name value min max step` per line.
@@ -130,6 +134,9 @@ struct Config {
     bank: u64,
     games: usize,
     conc: usize,
+    /// Ordinary clock with this increment instead of a free window.
+    inc: Option<u64>,
+    lag: u64,
 }
 
 struct GameEnd {
@@ -187,10 +194,19 @@ fn play(cfg: &Config, engines: &mut [Engine; 2], opening: &str, white: usize) ->
             format!(" moves {}", moves.join(" "))
         };
         let e = &mut engines[who];
-        let limit = cfg.window + bank[who];
+        let limit = match cfg.inc {
+            Some(_) => bank[who],
+            None => cfg.window + bank[who],
+        };
         // The stock bridge spreads the bank over 30 moves.
         let left = 30.min((300 - moves.len() as u64).div_ceil(2)).max(1);
+        let real_clock = |bank: &[u64; 2]| {
+            let inc = cfg.inc.unwrap_or(0).saturating_sub(cfg.lag);
+            let [w, b] = [bank[white], bank[white ^ 1]].map(|t| t.saturating_sub(cfg.lag).max(1));
+            format!("wtime {w} btime {b} winc {inc} binc {inc}")
+        };
         let clock = match e.side.go.as_str() {
+            _ if cfg.inc.is_some() => real_clock(&bank),
             "bank" => format!("free {} bank {}", cfg.window, bank[who]),
             fixed if fixed.starts_with("nodes") => fixed.replace(':', " "),
             _ => format!("movetime {}", cfg.window + bank[who] / left),
@@ -214,7 +230,10 @@ fn play(cfg: &Config, engines: &mut [Engine; 2], opening: &str, white: usize) ->
         if used > limit {
             return end(loser_score, "time", moves, bank);
         }
-        bank[who] -= used.saturating_sub(cfg.window).min(bank[who]);
+        match cfg.inc {
+            Some(inc) => bank[who] = bank[who] - used + inc,
+            None => bank[who] -= used.saturating_sub(cfg.window).min(bank[who]),
+        }
         let mut words = reply.last().unwrap().split_whitespace().skip(1);
         let best = words.next().unwrap_or("").to_string();
         let ponder = words.nth(1).map(str::to_string);
@@ -229,7 +248,10 @@ fn play(cfg: &Config, engines: &mut [Engine; 2], opening: &str, white: usize) ->
         if let (true, Some(p)) = (e.side.ponder, ponder) {
             let line = format!(" moves {} {p}", moves.join(" "));
             e.send(&format!("position fen {opening}{line}"));
-            e.send(&format!("go ponder free {} bank {}", cfg.window, bank[who]));
+            e.send(&match cfg.inc {
+                Some(_) => format!("go ponder {}", real_clock(&bank)),
+                None => format!("go ponder free {} bank {}", cfg.window, bank[who]),
+            });
             e.pondering = Some(line);
         }
 
@@ -411,6 +433,8 @@ fn main() {
         bank: 6_000,
         games: 400,
         conc: 8,
+        inc: None,
+        lag: 0,
     };
     let (mut openings, mut sprt, mut pgn, mut label) = (
         String::new(),
@@ -435,6 +459,8 @@ fn main() {
             "--b-go" => cfg.sides[1].go = v(),
             "--a-ponder" => cfg.sides[0].ponder = true,
             "--b-ponder" => cfg.sides[1].ponder = true,
+            "--inc" => cfg.inc = Some(v().parse().unwrap()),
+            "--lag" => cfg.lag = v().parse().unwrap(),
             "--window" => cfg.window = v().parse().unwrap(),
             "--bank" => cfg.bank = v().parse().unwrap(),
             "--games" => cfg.games = v().parse().unwrap(),
