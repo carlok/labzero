@@ -728,8 +728,9 @@ class FakeEngine:
         self.move = chess.Move.from_uci(move)
         self.calls = 0
 
-    def play(self, board, limit, info=None):
+    def play(self, board, limit, **kwargs):
         self.calls += 1
+        self.kwargs = kwargs
         return FakePlayResult(self.move)
 
 
@@ -1069,14 +1070,47 @@ def test_strength_follows_casual_results(tmp_path, monkeypatch):
     assert bot.own_strength("t", cfg) == 2000
 
 
-def test_strength_ignored_for_rated_games(tmp_path, monkeypatch):
+def test_strength_in_rated_games_stays_near_the_lichess_rating(tmp_path, monkeypatch):
     monkeypatch.setattr(bot, "own_blitz_rating", lambda token, cfg: 2000)
     path = tmp_path / "strength.json"
-    path.write_text('{"rating": 2500, "games": 9}')
     cfg = replace(make_config(tmp_path, strength_file=str(path)), rated=True)
-    bot.update_strength("t", cfg, "1-0", chess.WHITE, 2000)
     assert bot.own_strength("t", cfg) == 2000
-    assert '"games": 9' in path.read_text()
+    bot.update_strength("t", cfg, "1-0", chess.WHITE, 2000)
+    assert bot.own_strength("t", cfg) == 2040
+    path.write_text('{"rating": 2500, "games": 9}')
+    assert bot.own_strength("t", cfg) == 2300
+    path.write_text('{"rating": 1500, "games": 9}')
+    assert bot.own_strength("t", cfg) == 1700
+
+
+@pytest.mark.parametrize("ponder", [True, False])
+def test_choose_move_passes_ponder_and_game(tmp_path, ponder):
+    engine = FakeEngine("e2e4")
+    bot.choose_move(engine, chess.Board(), chess.WHITE, make_config(tmp_path, ponder=ponder), {}, "game1")
+    assert engine.kwargs["ponder"] is ponder
+    assert engine.kwargs["game"] == "game1"
+
+
+def test_pondering_stops_when_the_game_ends(monkeypatch, tmp_path):
+    pings: list[bool] = []
+
+    class PingEngine:
+        def ping(self):
+            pings.append(True)
+
+    monkeypatch.setattr(bot, "bot_game_stream", lambda token, game_id: iter([{
+        "type": "gameFull",
+        "white": {"id": "labzerobot0", "name": "LabZeroBot0", "rating": 1500},
+        "black": {"id": "x", "name": "X", "rating": 1500},
+        "state": {"moves": "e2e4 e7e5", "status": "resign", "winner": "white"},
+    }]))
+    monkeypatch.setattr(bot, "maybe_chat", lambda *args: None)
+    monkeypatch.setattr(bot, "notify", lambda *args: None)
+    for ponder in (False, True):
+        state = bot.RuntimeState()
+        state.begin_game("g", "starting")
+        bot.play_game("token", PingEngine(), "g", "labzerobot0", make_config(tmp_path, ponder=ponder), state)
+    assert pings == [True]
 
 
 def test_elo_expected_score():

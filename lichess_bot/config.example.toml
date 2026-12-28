@@ -21,6 +21,8 @@ accept_from = "any" # any, bot, or human
 # search_depth = 4
 # movetime_ms = 2000
 move_overhead_ms = 500
+# Think during the opponent's turn too. Uses all `threads` for the whole game.
+# ponder = true
 # max_movetime_ms = 5000
 
 # Optional tablebase/book helpers. Empty lists keep all moves engine-only.
@@ -80,8 +82,9 @@ oracle_report_dir = "docs/oracle"
 # Window is own blitz rating + deltas (e.g. 1944 with -100..+250 → 1844–2194).
 min_blitz_games = 20
 allow_provisional = false
-# Casual games leave the Lichess rating as it is. With this file the bot keeps its
-# own estimate, updated after every casual game, and picks opponents around that.
+# The Lichess rating ignores casual games and lags behind an engine that has just
+# improved. With this file the bot keeps its own estimate from its results and picks
+# opponents around that; in rated play it stays within 300 of the Lichess rating.
 # strength_file = "lichess_bot/local/strength.json"
 target_rating_min_delta = -100
 target_rating_max_delta = 250

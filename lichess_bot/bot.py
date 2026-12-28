@@ -254,6 +254,7 @@ class BotConfig:
     cancel_stale_outgoing_challenges: bool
     opponent_cooldown_sec: int
     first_move_timeout_sec: float
+    ponder: bool
     @classmethod
     def from_dict(cls, cfg: dict[str, Any], rated_override: bool | None) -> "BotConfig":
         rated = bool(cfg.get("rated", False)) if rated_override is None else rated_override
@@ -354,6 +355,7 @@ class BotConfig:
             cancel_stale_outgoing_challenges=bool(cfg.get("cancel_stale_outgoing_challenges", True)),
             opponent_cooldown_sec=max(0, int(cfg.get("opponent_cooldown_sec", 20 * 60))),
             first_move_timeout_sec=max(10.0, float(cfg.get("first_move_timeout_sec", 60))),
+            ponder=bool(cfg.get("ponder", False)),
         )
 
 
@@ -1588,6 +1590,7 @@ def choose_move(
     color: chess.Color,
     cfg: BotConfig,
     game_state: dict[str, Any],
+    game_id: str | None = None,
 ) -> MoveDecision:
     move = book_move(board, cfg)
     if move is not None:
@@ -1595,11 +1598,26 @@ def choose_move(
     move = syzygy_move(board, cfg)
     if move is not None:
         return MoveDecision(move=move, source="tablebase")
-    result = engine.play(board, engine_limit(cfg, board, game_state), info=chess.engine.INFO_SCORE)
+    # With `ponder` the engine goes on thinking until the next call for this game.
+    result = engine.play(
+        board,
+        engine_limit(cfg, board, game_state),
+        game=game_id,
+        info=chess.engine.INFO_SCORE,
+        ponder=cfg.ponder,
+    )
     if result.move is None:
         raise RuntimeError("no move from engine")
     score_cp = score_for_color(result.info, color)
     return MoveDecision(move=result.move, score_cp=score_cp)
+
+
+def stop_pondering(engine: chess.engine.SimpleEngine) -> None:
+    """Any new command ends a running ponder search; otherwise it never stops."""
+    try:
+        engine.ping()
+    except Exception as exc:
+        log("API", f"engine did not answer after the game: {describe_error(exc)}", Color.GRAY)
 
 
 def save_pgn(
@@ -1922,7 +1940,7 @@ def play_game(
                     finished = True
                     return
 
-            decision = choose_move(engine, board, color, cfg, game_state)
+            decision = choose_move(engine, board, color, cfg, game_state, game_id)
             if decision.move not in board.legal_moves:
                 log("API", f"illegal {decision.source} move {decision.move} in {game_id}", Color.GRAY)
                 return
@@ -2010,6 +2028,8 @@ def play_game(
             last_handled_moves = f"{moves} {decision.move.uci()}".strip()
     finally:
         opponent_moved.set()
+        if cfg.ponder:
+            stop_pondering(engine)
         state.end_game(game_id, finished=finished)
 
 
@@ -2333,19 +2353,26 @@ def load_strength(path: str | None) -> tuple[float, int] | None:
         return None
 
 
+MAX_STRENGTH_LEAD = 300
+
+
 def own_strength(token: str, cfg: BotConfig) -> int:
     """The rating opponents are chosen by.
 
-    Lichess does not change a rating after casual games, so there we follow our
-    results ourselves. Rated games use the Lichess rating.
+    Lichess does not change a rating after casual games and lags behind an engine
+    that has just improved, so we follow our results ourselves. The estimate may
+    not run away from the Lichess rating.
     """
-    known = None if cfg.rated else load_strength(cfg.strength_file)
-    return round(known[0]) if known else own_blitz_rating(token, cfg)
+    rating = own_blitz_rating(token, cfg)
+    known = load_strength(cfg.strength_file)
+    if not known:
+        return rating
+    return round(min(max(known[0], rating - MAX_STRENGTH_LEAD), rating + MAX_STRENGTH_LEAD)) if cfg.rated else round(known[0])
 
 
 def update_strength(token: str, cfg: BotConfig, result: str, color: chess.Color | None, opponent_rating: int | None) -> None:
     white_score = {"1-0": 1.0, "0-1": 0.0, "1/2-1/2": 0.5}.get(result)
-    if cfg.rated or not cfg.strength_file or color is None or opponent_rating is None or white_score is None:
+    if not cfg.strength_file or color is None or opponent_rating is None or white_score is None:
         return
     rating, games = load_strength(cfg.strength_file) or (float(own_blitz_rating(token, cfg)), 0)
     score = white_score if color == chess.WHITE else 1.0 - white_score
