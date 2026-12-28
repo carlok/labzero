@@ -1504,6 +1504,78 @@ def test_challenge_loop_respects_lichess_limits(monkeypatch, tmp_path, error, se
     assert len(tried) == sent_to
 
 
+def run_challenge_loop(monkeypatch, tmp_path, names, until, answers=(), cancel=True, **config):
+    """Runs the loop on a fake clock; bots in `answers` start a game at once."""
+    cfg = make_config(
+        tmp_path, challenge_interval_sec=90, silent_opponents_file=str(tmp_path / "silent.json"), **config
+    )
+    state = bot.RuntimeState()
+    quota = bot.ChallengeQuota(str(tmp_path / "quota.json"), 100, 3)
+    clock = [1_000_000.0]
+    sent: list[tuple[int, str]] = []
+    cancelled: list[str] = []
+    users = [{"username": n, "perfs": {"blitz": {"rating": 2000, "games": 99}}} for n in names]
+    monkeypatch.setattr(bot.time, "time", lambda: clock[0])
+    monkeypatch.setattr(bot.random, "shuffle", lambda items: None)
+    monkeypatch.setattr(bot, "own_strength", lambda token, cfg: 2000)
+    monkeypatch.setattr(bot, "online_bots", lambda token: users)
+    monkeypatch.setattr(bot, "playing_users", lambda token, names: set())
+    monkeypatch.setattr(bot, "cancel_challenge", lambda token, cid, name: cancelled.append(name) or cancel)
+    playing: list[float] = []
+
+    def send(token, username, cfg):
+        sent.append((int(clock[0] - 1_000_000), username))
+        return f"id-{username}"
+
+    def sleep(seconds):
+        clock[0] += seconds
+        name = sent[-1][1] if sent else ""
+        if name in answers and state.has_pending_outgoing_bot(name):
+            state.consume_outgoing_bot_game({"id": name.lower()})
+            state.try_begin_game("g", "x", 1)
+            playing.append(clock[0] + 300)
+        if playing and clock[0] >= playing[-1]:
+            state.end_game("g")
+        if clock[0] - 1_000_000 >= until:
+            state.stop.set()
+
+    monkeypatch.setattr(bot, "send_challenge", send)
+    monkeypatch.setattr(bot.time, "sleep", sleep)
+    bot.challenge_loop("token", "self", cfg, state, quota)
+    return sent, cancelled, quota
+
+
+def test_silent_bots_are_given_up_soon_and_asked_last(monkeypatch, tmp_path):
+    sent, cancelled, quota = run_challenge_loop(monkeypatch, tmp_path, ["A", "B", "C"], 600)
+    # Each new bot gets 30 s. Then only silent ones are left, asked oldest first and slowly.
+    assert sent == [(0, "A"), (30, "B"), (60, "C"), (90, "A"), (270, "B"), (450, "C")]
+    assert cancelled[:3] == ["a", "b", "c"]
+    assert quota.challenges == 6
+    # Remembered after a restart.
+    sent, _, quota = run_challenge_loop(monkeypatch, tmp_path, ["A", "B", "New"], 20)
+    assert sent == [(0, "New")]
+    assert quota.challenges == 7
+
+
+def test_a_bot_that_plays_is_not_called_silent(monkeypatch, tmp_path):
+    sent, cancelled, _ = run_challenge_loop(monkeypatch, tmp_path, ["A"], 300, answers=("A",))
+    assert sent == [(0, "A")]
+    assert cancelled == []
+    assert not (tmp_path / "silent.json").exists()
+
+
+def test_no_new_challenge_right_after_a_failed_cancel(monkeypatch, tmp_path):
+    sent, _, _ = run_challenge_loop(monkeypatch, tmp_path, ["A", "B"], 60, cancel=False)
+    assert sent == [(0, "A"), (50, "B")]
+
+
+def test_daily_challenge_limit(monkeypatch, tmp_path):
+    day = bot.dt.datetime.now(bot.dt.timezone.utc).date().isoformat()
+    (tmp_path / "quota.json").write_text(json.dumps({"day": day, "sent": 5, "challenges": bot.MAX_CHALLENGES_PER_DAY}))
+    sent, _, _ = run_challenge_loop(monkeypatch, tmp_path, ["A"], 300)
+    assert sent == []
+
+
 def test_challenge_id_from_response_shapes():
     assert bot.challenge_id_from_response({"challenge": {"id": "abc123"}}) == "abc123"
     assert bot.challenge_id_from_response({"id": "def456"}) == "def456"

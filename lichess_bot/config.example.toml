@@ -102,6 +102,11 @@ challenge_control_file = "lichess_bot/local/challenge-control.json"
 avoid_bots_file = "lichess_bot/local/avoid-bots.json"
 opponent_cooldown_file = "lichess_bot/local/opponent-cooldown.json"
 challenge_interval_sec = 90
+# --challenge-loop: bots that accept do so within seconds, so give up after this
+# and ask another one. Bots that did not answer are remembered for 12 hours and
+# asked last.
+challenge_wait_sec = 30
+silent_opponents_file = "lichess_bot/local/silent-opponents.json"
 cancel_stale_outgoing_challenges = true
 opponent_cooldown_sec = 1200
 # Abort a game if the opponent has not made a first move after this long.

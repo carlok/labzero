@@ -204,6 +204,8 @@ class BotConfig:
     opponent_cooldown_file: str
     strength_file: str | None
     challenge_interval_sec: int
+    challenge_wait_sec: int
+    silent_opponents_file: str
     heartbeat_sec: int
     log_level: str
     move_overhead_ms: int
@@ -305,6 +307,8 @@ class BotConfig:
             opponent_cooldown_file=resolve_path(str(cfg.get("opponent_cooldown_file", "lichess_bot/local/opponent-cooldown.json"))),
             strength_file=resolve_path(str(cfg["strength_file"])) if cfg.get("strength_file") else None,
             challenge_interval_sec=int(cfg.get("challenge_interval_sec", 90)),
+            challenge_wait_sec=max(10, int(cfg.get("challenge_wait_sec", 30))),
+            silent_opponents_file=resolve_path(str(cfg.get("silent_opponents_file", "lichess_bot/local/silent-opponents.json"))),
             heartbeat_sec=int(cfg.get("heartbeat_sec", 25)),
             log_level=normalize_log_level(os.environ.get("LABZERO_BOT_LOG_LEVEL", cfg.get("log_level", "normal"))),
             move_overhead_ms=int(cfg.get("move_overhead_ms", 500)),
@@ -2159,6 +2163,10 @@ def run_event_loop(
                         accept_or_decline_challenge(token, event.get("challenge", {}), cfg, state, account_id)
                     except Exception as exc:
                         log("API", f"challenge event ignored: {describe_error(exc)}", Color.GRAY)
+                elif etype == "challengeDeclined":
+                    challenge = event.get("challenge", {})
+                    dest = user_name(challenge.get("destUser") or {})
+                    log("CHALLENGE", f"declined by {dest}: {challenge.get('declineReason', 'no reason')}", Color.YELLOW)
                 elif etype == "gameStart":
                     game_id = event.get("game", {}).get("id")
                     if not game_id:
@@ -2467,6 +2475,12 @@ def is_own_daily_limit(exc: Exception, account_id: str) -> bool:
     return "against other bots today" in detail and account_id.lower() in detail
 
 
+# Lichess lets a bot send 200 challenges to bots a day.
+MAX_CHALLENGES_PER_DAY = 198
+# A bot that ignored a challenge is asked again only after all others.
+SILENT_OPPONENT_SEC = 12 * 60 * 60
+
+
 class ChallengeQuota:
     def __init__(self, path: str, daily_limit: int, margin: int) -> None:
         self.path = Path(path)
@@ -2474,6 +2488,7 @@ class ChallengeQuota:
         self.margin = max(0, margin)
         self.day = dt.datetime.now(dt.timezone.utc).date().isoformat()
         self.sent = 0
+        self.challenges = 0
         self._load()
 
     @property
@@ -2487,6 +2502,7 @@ class ChallengeQuota:
         if self.day != today:
             self.day = today
             self.sent = 0
+            self.challenges = 0
             self.save()
 
     def _load(self) -> None:
@@ -2498,10 +2514,11 @@ class ChallengeQuota:
             return
         if data.get("day") == self.day:
             self.sent = int(data.get("sent", 0) or 0)
+            self.challenges = int(data.get("challenges", 0) or 0)
 
     def save(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.path.write_text(json.dumps({"day": self.day, "sent": self.sent}, indent=2) + "\n")
+        self.path.write_text(json.dumps({"day": self.day, "sent": self.sent, "challenges": self.challenges}, indent=2) + "\n")
 
     def remaining(self) -> int:
         self._rollover()
@@ -2510,7 +2527,12 @@ class ChallengeQuota:
         return max(0, self.stop_at - self.sent)
 
     def can_send(self) -> bool:
-        return self.remaining() > 0
+        return self.remaining() > 0 and self.challenges < MAX_CHALLENGES_PER_DAY
+
+    def record_challenge(self) -> None:
+        self._rollover()
+        self.challenges += 1
+        self.save()
 
     def record_attempt(self) -> None:
         self._rollover()
@@ -2585,7 +2607,10 @@ def challenge_loop(
 ) -> None:
     blocked_until: dict[str, float] = {}
     pending_challenges: dict[str, dict[str, Any]] = {}
+    # When each bot last ignored us. Bots that accept do so within seconds.
+    silent = load_opponent_cooldown(cfg.silent_opponents_file)
     paused_until = 0.0
+    nap = cfg.challenge_interval_sec if closest_superior else min(10, cfg.challenge_interval_sec)
     quota.log_status()
     while not state.stop.is_set():
         if state.active_count() == 0 and time.time() >= paused_until:
@@ -2601,20 +2626,35 @@ def challenge_loop(
                     if cancelled or not challenge_id or not cfg.cancel_stale_outgoing_challenges:
                         state.clear_pending_outgoing_bot(username)
                     state.release_reserved_slot(str(pending.get("reservation_key") or f"out:{username}"))
-                    blocked_until[username] = now + max(180, cfg.challenge_interval_sec * 3)
+                    if closest_superior:
+                        blocked_until[username] = now + max(180, cfg.challenge_interval_sec * 3)
+                    else:
+                        silent[username] = now
+                        save_opponent_cooldown(cfg.silent_opponents_file, silent)
+                        if challenge_id and not cancelled:
+                            # It may have been accepted this very moment.
+                            paused_until = now + 15
+                elif silent.pop(username, None) is not None:
+                    save_opponent_cooldown(cfg.silent_opponents_file, silent)
                 pending_challenges.pop(username, None)
+            if now < paused_until:
+                time.sleep(nap)
+                continue
             if stop_after_current_game(cfg.challenge_control_file):
                 log("IDLE", f"challenge loop paused by {cfg.challenge_control_file}", Color.GREEN)
                 time.sleep(cfg.challenge_interval_sec)
                 continue
             if not quota.can_send():
-                log("IDLE", f"local bot-vs-bot quota exhausted for {quota.day} UTC; waiting", Color.GREEN)
+                log("IDLE", f"local quota exhausted for {quota.day} UTC ({quota.sent} games, {quota.challenges} challenges); waiting", Color.GREEN)
                 time.sleep(cfg.challenge_interval_sec)
                 continue
             rating = own_strength(token, cfg)
             try:
                 candidates = choose_candidates(online_bots(token), account_id, rating, cfg, closest_superior=closest_superior)
                 candidates = drop_busy_candidates(token, candidates)
+                if not closest_superior:
+                    ignored = {name: at for name, at in silent.items() if at + SILENT_OPPONENT_SEC > now}
+                    candidates.sort(key=lambda c: ignored.get(str(c.get("username") or c.get("name") or c.get("id")).lower(), 0.0))
                 attempts = 0
                 challenged = False
                 for candidate in candidates:
@@ -2630,22 +2670,26 @@ def challenge_loop(
                         continue
                     attempts += 1
                     reservation_key = f"out:{username_key}"
-                    reserve_ttl = cfg.challenge_interval_sec if closest_superior else 180
-                    if not state.try_reserve_slot(reservation_key, cfg.max_parallel_games, ttl_sec=reserve_ttl):
+                    wait_sec = cfg.challenge_interval_sec if closest_superior else cfg.challenge_wait_sec
+                    if not state.try_reserve_slot(reservation_key, cfg.max_parallel_games, ttl_sec=wait_sec):
                         break
                     try:
                         challenge_id = send_challenge(token, username, cfg)
                         state.mark_outgoing_bot_challenge(username)
+                        quota.record_challenge()
                         challenged = True
                         log("CHALLENGE", f"quota will count if {username} starts a bot game", Color.YELLOW)
+                        pending_challenges[username_key] = {
+                            "challenge_id": challenge_id,
+                            "reservation_key": reservation_key,
+                            "cancel_after": now + wait_sec,
+                        }
+                        if not closest_superior and username_key in ignored:
+                            # Only silent bots are left, so there is no hurry.
+                            paused_until = now + 180
                         if closest_superior:
                             skip_for = max(180, cfg.challenge_interval_sec * 3)
                             blocked_until[username_key] = now + skip_for
-                            pending_challenges[username_key] = {
-                                "challenge_id": challenge_id,
-                                "reservation_key": reservation_key,
-                                "cancel_after": now + cfg.challenge_interval_sec,
-                            }
                             log(
                                 "CHALLENGE",
                                 f"waiting one idle cycle for {username}; next miss tries the next closest superior",
@@ -2666,17 +2710,19 @@ def challenge_loop(
                         else:
                             log("API", f"challenge to {username} failed: {describe_error(exc)}", Color.GRAY)
                             if "HTTP 429" in str(exc):
+                                paused_until = now + max(60, cfg.challenge_interval_sec)
                                 break
                         if attempts >= cfg.max_challenge_attempts_per_cycle:
                             break
                 if not challenged:
+                    paused_until = max(paused_until, now + cfg.challenge_interval_sec)
                     mode_text = "closest superior " if closest_superior else ""
                     log("IDLE", f"no free {mode_text}bot in blitz range {rating}+{cfg.target_rating_min_delta}..+{cfg.target_rating_max_delta}", Color.GREEN)
             except urllib.error.HTTPError as exc:
                 log("API", f"challenge loop HTTP {exc.code}: {exc.reason}", Color.GRAY)
             except Exception as exc:
                 log("API", f"challenge loop error: {exc}", Color.GRAY)
-        time.sleep(cfg.challenge_interval_sec)
+        time.sleep(nap)
 
 
 def wait_for_active_games(state: RuntimeState) -> None:
