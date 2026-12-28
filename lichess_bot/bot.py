@@ -2429,6 +2429,28 @@ def choose_candidates(
     return [item[2] for item in candidates]
 
 
+def playing_users(token: str, usernames: list[str]) -> set[str]:
+    """Which of these are in a game right now. Lichess takes up to 100 names."""
+    ids = urllib.parse.quote(",".join(name.lower() for name in usernames[:100]))
+    data = api_request(token, "GET", f"/api/users/status?ids={ids}") or []
+    return {str(user.get("id", "")).lower() for user in data if user.get("playing")}
+
+
+def drop_busy_candidates(token: str, candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """A bot in a game rarely answers, and waiting for it takes minutes."""
+    names = [str(c.get("username") or c.get("name") or c.get("id") or "") for c in candidates]
+    if not candidates:
+        return candidates
+    try:
+        busy = playing_users(token, names)
+    except Exception as exc:
+        log("API", f"could not check who is playing: {describe_error(exc)}", Color.GRAY)
+        return candidates
+    free = [c for c, name in zip(candidates, names) if name.lower() not in busy]
+    log("CHALLENGE", f"{len(free)} of {len(candidates)} suitable bots are free", Color.GRAY)
+    return free
+
+
 def challenge_cooldown_seconds(exc: Exception) -> int | None:
     detail = str(exc)
     seconds_match = re.search(r'"seconds"\s*:\s*(\d+)', detail)
@@ -2592,6 +2614,7 @@ def challenge_loop(
             rating = own_strength(token, cfg)
             try:
                 candidates = choose_candidates(online_bots(token), account_id, rating, cfg, closest_superior=closest_superior)
+                candidates = drop_busy_candidates(token, candidates)
                 attempts = 0
                 challenged = False
                 for candidate in candidates:
@@ -2648,7 +2671,7 @@ def challenge_loop(
                             break
                 if not challenged:
                     mode_text = "closest superior " if closest_superior else ""
-                    log("IDLE", f"no online {mode_text}bot in blitz range {rating}+{cfg.target_rating_min_delta}..+{cfg.target_rating_max_delta}", Color.GREEN)
+                    log("IDLE", f"no free {mode_text}bot in blitz range {rating}+{cfg.target_rating_min_delta}..+{cfg.target_rating_max_delta}", Color.GREEN)
             except urllib.error.HTTPError as exc:
                 log("API", f"challenge loop HTTP {exc.code}: {exc.reason}", Color.GRAY)
             except Exception as exc:

@@ -1119,6 +1119,29 @@ def test_elo_expected_score():
     assert bot.elo_expected_score(2000, 1800) == pytest.approx(0.759747, abs=0.000001)
 
 
+def test_bots_in_a_game_are_not_challenged(monkeypatch):
+    users = [{"username": "Free"}, {"username": "Busy"}, {"id": "idonly"}]
+    paths: list[str] = []
+
+    def fake_request(token, method, path, data=None):
+        paths.append(path)
+        return [{"id": "free", "online": True}, {"id": "busy", "online": True, "playing": True}, {"id": "idonly"}]
+
+    monkeypatch.setattr(bot, "api_request", fake_request)
+    assert bot.drop_busy_candidates("t", users) == [{"username": "Free"}, {"id": "idonly"}]
+    assert paths == ["/api/users/status?ids=free%2Cbusy%2Cidonly"]
+    assert bot.drop_busy_candidates("t", []) == []
+    assert len(paths) == 1
+
+
+def test_candidates_are_kept_when_the_playing_check_fails(monkeypatch):
+    def failing_request(*args, **kwargs):
+        raise bot.ApiError("HTTP 500")
+
+    monkeypatch.setattr(bot, "api_request", failing_request)
+    assert bot.drop_busy_candidates("t", [{"username": "a"}]) == [{"username": "a"}]
+
+
 def test_choose_candidates_filters_by_expected_score(monkeypatch, tmp_path):
     cfg = make_config(
         tmp_path,
@@ -1464,6 +1487,7 @@ def test_challenge_loop_respects_lichess_limits(monkeypatch, tmp_path, error, se
     monkeypatch.setattr(bot.time, "time", lambda: clock[0])
     monkeypatch.setattr(bot, "own_strength", lambda token, cfg: 2000)
     monkeypatch.setattr(bot, "online_bots", lambda token: users)
+    monkeypatch.setattr(bot, "playing_users", lambda token, names: set())
 
     def send(token, username, cfg):
         tried.append(username)
@@ -1516,6 +1540,7 @@ def test_closest_superior_tries_next_after_one_idle_cycle(monkeypatch, tmp_path)
 
     monkeypatch.setattr(bot, "own_blitz_rating", lambda token, cfg: 2000)
     monkeypatch.setattr(bot, "online_bots", lambda token: users)
+    monkeypatch.setattr(bot, "playing_users", lambda token, names: set())
     monkeypatch.setattr(bot, "send_challenge", lambda token, username, cfg: sent.append(username) or f"chal-{username}")
     monkeypatch.setattr(bot, "cancel_challenge", lambda token, challenge_id, username: cancelled.append((challenge_id, username)) or True)
     monkeypatch.setattr(bot.time, "time", lambda: fake_now[0])
@@ -1557,6 +1582,7 @@ def test_challenge_loop_skips_recent_opponent(monkeypatch, tmp_path):
 
     monkeypatch.setattr(bot, "own_blitz_rating", lambda token, cfg: 2000)
     monkeypatch.setattr(bot, "online_bots", lambda token: users)
+    monkeypatch.setattr(bot, "playing_users", lambda token, names: set())
     monkeypatch.setattr(bot, "send_challenge", lambda token, username, cfg: sent.append(username) or f"chal-{username}")
 
     def fake_sleep(seconds):
