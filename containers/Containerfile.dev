@@ -35,9 +35,9 @@ RUN groupadd -g "${LABZERO_GID}" labzero \
 WORKDIR /workspace
 
 COPY --chown=labzero:labzero verifier/python/requirements.txt /tmp/requirements.txt
-COPY --chown=labzero:labzero lichess_bot/requirements.txt /tmp/lichess-requirements.txt
-RUN pip3 install --break-system-packages --no-cache-dir -r /tmp/requirements.txt -r /tmp/lichess-requirements.txt \
-    && rm /tmp/requirements.txt /tmp/lichess-requirements.txt
+COPY --chown=labzero:labzero lichess_bot/requirements.txt lichess_bot/requirements-dev.txt /tmp/lichess/
+RUN pip3 install --break-system-packages --no-cache-dir -r /tmp/requirements.txt -r /tmp/lichess/requirements-dev.txt \
+    && rm -r /tmp/requirements.txt /tmp/lichess
 
 USER labzero
 ENV PATH="/usr/local/cargo/bin:${PATH}" \
