@@ -1391,16 +1391,8 @@ def score_for_color(info: dict[str, Any], color: chess.Color) -> int | None:
 
 
 def draw_offer_pending(game_state: dict[str, Any], color: chess.Color) -> bool:
-    value = game_state.get("drawOffer", game_state.get("draw_offer", game_state.get("offeringDraw")))
-    if isinstance(value, bool):
-        return value
-    if isinstance(value, str):
-        normalized = value.lower()
-        if normalized in {"true", "yes", "1"}:
-            return True
-        if normalized in {"white", "black"}:
-            return normalized != ("white" if color == chess.WHITE else "black")
-    return False
+    """Whether the opponent is offering a draw; Lichess sends wdraw and bdraw."""
+    return bool(game_state.get("bdraw" if color == chess.WHITE else "wdraw"))
 
 
 def own_clock_seconds(game_state: dict[str, Any], color: chess.Color, cfg: BotConfig) -> float:

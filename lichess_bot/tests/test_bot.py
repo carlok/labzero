@@ -792,8 +792,10 @@ def test_draw_offer_policy_accepts_only_reasonable_cases(tmp_path):
     cfg = make_config(tmp_path)
     board = chess.Board()
 
-    assert bot.draw_offer_pending({"drawOffer": "black"}, chess.WHITE)
-    assert not bot.draw_offer_pending({"drawOffer": "white"}, chess.WHITE)
+    assert bot.draw_offer_pending({"bdraw": True}, chess.WHITE)
+    assert bot.draw_offer_pending({"wdraw": True}, chess.BLACK)
+    assert not bot.draw_offer_pending({"wdraw": True}, chess.WHITE)
+    assert not bot.draw_offer_pending({}, chess.WHITE)
     assert bot.should_accept_draw_offer(cfg, board, chess.WHITE, -150, {"wtime": 180000})
     assert not bot.should_accept_draw_offer(cfg, board, chess.WHITE, 80, {"wtime": 180000})
     assert bot.should_accept_draw_offer(cfg, board, chess.WHITE, 80, {"wtime": 5000})
@@ -1371,7 +1373,7 @@ def test_play_game_accepts_reasonable_draw_offer_with_next_move(monkeypatch, tmp
                     "type": "gameFull",
                     "white": {"id": "labzerobot0", "name": "LabZeroBot0", "title": "BOT", "rating": 1500},
                     "black": {"id": "maia5", "name": "maia5", "title": "BOT", "rating": 1510},
-                    "state": {"moves": "", "drawOffer": "black", "wtime": 180000, "btime": 180000},
+                    "state": {"moves": "", "bdraw": True, "wtime": 180000, "btime": 180000},
                 },
                 {"type": "gameState", "moves": "e2e4", "status": "draw"},
             ]
