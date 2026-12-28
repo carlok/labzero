@@ -2,9 +2,9 @@
 //!
 //! Leaper attacks (knight, king, pawn) are precomputed lookup tables. Slider
 //! attacks (bishop, rook, queen) use plain-magic multiply-shift bitboards whose
-//! multipliers are searched at startup with a seeded xorshift PRNG, so no
-//! engine-derived magic constants are embedded in the repo. Everything here is
-//! generated deterministically from the rules of chess.
+//! multipliers in `MAGICS` were found by the seeded search in this file's tests,
+//! so none are taken from another engine; `stored_magics_come_from_our_search`
+//! repeats that search. The search takes seconds, too long for every start.
 
 use std::sync::LazyLock;
 
@@ -60,8 +60,10 @@ fn slider_mask(sq: usize, dirs: &[(i8, i8)]) -> u64 {
 }
 
 /// Deterministic xorshift64 PRNG used only for magic search.
+#[cfg(test)]
 struct XorShift(u64);
 
+#[cfg(test)]
 impl XorShift {
     fn next(&mut self) -> u64 {
         let mut x = self.0;
@@ -108,40 +110,48 @@ fn occupancy_subsets(mask: u64) -> Vec<u64> {
     subsets
 }
 
-fn build_square_magic(sq: usize, dirs: &[(i8, i8)], rng: &mut XorShift) -> SquareMagic {
+fn build_square_magic(sq: usize, dirs: &[(i8, i8)], magic: u64) -> SquareMagic {
     let mask = slider_mask(sq, dirs);
-    let bits = mask.count_ones();
-    let size = 1usize << bits;
-    let shift = 64 - bits;
+    let shift = 64 - mask.count_ones();
+    // Unused slots stay u64::MAX; harmless since they are never indexed.
+    let mut attacks = vec![u64::MAX; 1 << mask.count_ones()];
+    for occ in occupancy_subsets(mask) {
+        attacks[(occ.wrapping_mul(magic) >> shift) as usize] = ray_attacks(sq, occ, dirs);
+    }
+    SquareMagic {
+        mask,
+        magic,
+        shift,
+        attacks,
+    }
+}
 
+/// A multiplier that sends no two occupancies with different attacks to the
+/// same slot.
+#[cfg(test)]
+fn find_magic(sq: usize, dirs: &[(i8, i8)], rng: &mut XorShift) -> u64 {
+    let mask = slider_mask(sq, dirs);
+    let shift = 64 - mask.count_ones();
     let subsets = occupancy_subsets(mask);
     let refs: Vec<u64> = subsets.iter().map(|&o| ray_attacks(sq, o, dirs)).collect();
-
+    let mut table = vec![u64::MAX; subsets.len()];
     loop {
         let magic = rng.sparse();
         // Reject candidates that scatter the top bits poorly.
         if mask.wrapping_mul(magic) & 0xFF00_0000_0000_0000 == 0 {
             continue;
         }
-        let mut table = vec![u64::MAX; size];
-        let mut ok = true;
-        for (i, &occ) in subsets.iter().enumerate() {
-            let idx = ((occ.wrapping_mul(magic)) >> shift) as usize;
-            if table[idx] == u64::MAX {
-                table[idx] = refs[i];
-            } else if table[idx] != refs[i] {
-                ok = false;
-                break;
+        table.fill(u64::MAX);
+        let fits = subsets.iter().zip(&refs).all(|(&occ, &attacks)| {
+            let slot = &mut table[(occ.wrapping_mul(magic) >> shift) as usize];
+            let free = *slot == u64::MAX;
+            if free {
+                *slot = attacks;
             }
-        }
-        if ok {
-            // Unused slots stay u64::MAX; harmless since they are never indexed.
-            return SquareMagic {
-                mask,
-                magic,
-                shift,
-                attacks: table,
-            };
+            free || *slot == attacks
+        });
+        if fits {
+            return magic;
         }
     }
 }
@@ -257,15 +267,55 @@ pub fn line(a: Square, b: Square) -> Bitboard {
     TABLES.line[(a.0 & 63) as usize][(b.0 & 63) as usize]
 }
 
+/// Multipliers for bishops and rooks, by square.
+#[rustfmt::skip]
+const MAGICS: [[u64; 64]; 2] = [
+    [
+        0x0820_a004_0042_8020, 0x4110_2600_8102_0600, 0x4870_0080_8101_0140, 0x2394_1146_0004_0000,
+        0x0002_0a10_0040_0404, 0x2410_8630_4120_0060, 0x0040_8190_0921_1100, 0x0000_1048_2804_1004,
+        0x8008_2420_2284_0f00, 0x0000_4c01_0202_1200, 0x0000_1404_1482_0882, 0x2308_8404_3280_18c4,
+        0x1440_0606_1004_c600, 0x3000_0208_2444_0010, 0x4800_0a10_8404_4000, 0x0004_8042_0221_2004,
+        0x0a22_4004_602c_0111, 0x0007_2088_1004_0088, 0x8204_8010_0508_1100, 0x2018_2044_0400_1046,
+        0x0004_0060_80a0_0040, 0x000a_4102_0310_0300, 0x0000_c800_8a10_1000, 0x4083_0102_2401_0480,
+        0x0205_6020_4002_0404, 0x0068_0400_2004_0180, 0x0228_0400_9200_2200, 0x0104_0800_1122_00c0,
+        0x8405_0010_1100_4008, 0x4308_0120_0200_9c00, 0x0680_8082_040c_0400, 0xa004_00c0_0280_4400,
+        0x2110_3008_c291_120b, 0x0008_0248_0802_1802, 0x0020_3090_0002_0402, 0x8808_8200_8108_0080,
+        0x2421_0104_0002_0020, 0x001a_8101_0002_0080, 0x0884_0c01_8a04_2290, 0x0008_0050_4000_8200,
+        0xc401_1002_9200_2002, 0x0420_4202_1180_6000, 0x1012_10c0_2820_1000, 0x0100_0020_1102_0804,
+        0x0400_4090_0882_0300, 0x0820_0400_8420_0200, 0x0020_142c_4088_3040, 0x1010_0411_8080_8130,
+        0x2228_a403_2010_1000, 0x4c60_2202_1024_0824, 0x0038_8215_0888_0440, 0x4110_0140_6088_0030,
+        0x4080_2040_8282_0022, 0x4000_4008_1901_0000, 0x81a0_222a_0805_3002, 0xa009_0809_2442_0100,
+        0x0248_c048_0821_1000, 0x0040_0a02_0501_0860, 0x4000_0028_8404_0900, 0x0101_a000_4084_0400,
+        0x0220_0058_4048_2210, 0x3000_0120_0444_0822, 0x1000_a028_5200_8421, 0x0010_4110_0c10_8026,
+    ],
+    [
+        0x8180_0182_1140_0268, 0x0140_0040_2000_9008, 0x4500_0845_0010_2000, 0x1080_1000_8284_0800,
+        0x4100_0288_0011_0014, 0x0200_0706_00b0_0804, 0x0180_0080_0a00_0100, 0x0200_0132_8302_0144,
+        0x0050_8001_9022_4002, 0x0080_4020_0040_1003, 0x0181_0040_1104_2002, 0x180e_0009_40a2_1200,
+        0x0082_000c_102a_0020, 0x0900_8014_0002_0080, 0x0003_0009_0092_0024, 0x0040_8021_4100_0480,
+        0x0000_2080_0c82_4000, 0x0900_4440_1000_2000, 0x8800_8880_2002_1001, 0x2008_2100_0830_0101,
+        0x0000_1100_0408_0100, 0x0180_8080_0400_0200, 0x0080_0400_0210_2801, 0x0004_8200_2881_004c,
+        0x0100_4000_8000_82e2, 0x01a4_5000_4001_2000, 0x0010_2002_8030_0080, 0x0101_1000_8028_0080,
+        0x9642_0400_8080_0800, 0x9141_0009_0002_0400, 0x0120_0204_0018_3045, 0x0108_6092_0000_d401,
+        0x0803_4001_8080_002b, 0x4842_6010_00c0_0540, 0x4081_8220_0580_1000, 0x2082_0008_2200_4010,
+        0x3000_c468_0100_1101, 0x0011_8004_0180_0200, 0xc000_8801_2400_1002, 0x0042_2081_0200_0044,
+        0xc800_2281_4000_8003, 0x0000_4000_2000_8080, 0x022a_a000_1000_8080, 0x0000_0812_0042_0020,
+        0x8208_0080_0c02_8008, 0x0000_4020_1c08_0110, 0x0000_6c02_0001_0100, 0x2001_0084_0042_0001,
+        0x0080_1040_0020_0040, 0x0400_2000_c001_8880, 0x0000_9200_c020_8200, 0x8000_2801_8110_0080,
+        0x102b_0008_0004_1100, 0x8802_0004_1008_9a00, 0x0800_0118_1002_1400, 0x2010_0120_4d84_0600,
+        0xc349_3325_0080_0241, 0x0003_0080_9440_0021, 0x600c_6000_400c_1101, 0x0044_2810_0021_000d,
+        0x240a_0011_2008_0406, 0x0102_0004_0128_1052, 0x0020_0a10_8809_1014, 0x8110_0040_8100_2402,
+    ],
+];
+
 static TABLES: LazyLock<Tables> = LazyLock::new(|| {
-    // Fixed seed: deterministic, reproducible magic search across runs.
-    let mut rng = XorShift(0x1234_5678_9abc_def1);
-    let bishop = (0..64)
-        .map(|sq| build_square_magic(sq, &BISHOP_DIRS, &mut rng))
-        .collect();
-    let rook = (0..64)
-        .map(|sq| build_square_magic(sq, &ROOK_DIRS, &mut rng))
-        .collect();
+    let build = |dirs: &[(i8, i8)], magics: &[u64; 64]| {
+        (0..64)
+            .map(|sq| build_square_magic(sq, dirs, magics[sq]))
+            .collect()
+    };
+    let bishop = build(&BISHOP_DIRS, &MAGICS[0]);
+    let rook = build(&ROOK_DIRS, &MAGICS[1]);
     let (between, line) = line_tables();
     Tables {
         between,
@@ -335,6 +385,14 @@ pub fn queen_attacks(sq: Square, occ: Bitboard) -> Bitboard {
 mod tests {
     use super::*;
     use crate::square::{sliding_attacks, BISHOP_DIRS as SQ_BISHOP, ROOK_DIRS as SQ_ROOK};
+
+    #[test]
+    fn stored_magics_come_from_our_search() {
+        let mut rng = XorShift(0x1234_5678_9abc_def1);
+        let found = [&BISHOP_DIRS, &ROOK_DIRS]
+            .map(|dirs| std::array::from_fn(|sq| find_magic(sq, dirs, &mut rng)));
+        assert!(found == MAGICS, "{found:#018x?}");
+    }
 
     #[test]
     fn magic_matches_ray_walk_all_squares() {
