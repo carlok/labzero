@@ -36,3 +36,15 @@ makes the point estimate a little optimistic.
 | Half the target from game results (vs a quarter) | 12k nodes | 316 | −69 [−102, −38] |
 | A twentieth from game results (vs a quarter) | 12k nodes | 700 | +8 [−13, +29] |
 | Four king zones again, 13M self-play positions | 12k nodes | 600 | −27 [−50, −5] |
+
+## Against Stockfish with limited strength
+
+`UCI_LimitStrength`, `UCI_Elo` 3190, one thread each, 100 ms per move plus a
+6 s reserve for labzero. This compares versions; it is not a rating.
+
+| Version | Games | Score | Elo |
+|---------|------:|------:|-----|
+| First rebuilt version | 60 | 26.7% | −175 [−273, −98] |
+| After network and tuning work | 120 | 42.5% | −52 [−98, −9] |
+
+One of the 120 games ended on time; the side was not recorded.
