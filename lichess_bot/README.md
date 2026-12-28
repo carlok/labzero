@@ -355,6 +355,10 @@ hello = "Hi! I'm {me}. Good luck!"
 goodbye = "Good game!"
 ```
 
+Do not put a link in these texts, not even a bare `github.com/...`. Lichess
+silently drops bot chat that contains one, although the API answers 200. The bot
+logs a warning at startup if it finds a link.
+
 Draw offers and resigns are available but disabled by default. Test them in
 casual games before enabling them for rated play:
 

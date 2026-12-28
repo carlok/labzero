@@ -50,6 +50,7 @@ accept_draw_low_time_score = 100
 
 # Local game records and player chat.
 pgn_directory = "lichess_bot/local/pgn"
+# No links here: Lichess silently drops bot chat that contains one.
 hello = "Hi! I'm {me}. Good luck!"
 goodbye = "Good game!"
 # "player" is visible to players only. Add "spectator" if you want to see bot

@@ -1168,7 +1168,7 @@ def test_quota_and_control_file(tmp_path):
     assert not bot.stop_after_current_game(str(control_path))
 
 
-def test_play_game_sends_hello_after_first_ply(monkeypatch, tmp_path):
+def test_play_game_sends_hello_at_game_start(monkeypatch, tmp_path):
     cfg = make_config(tmp_path, chat_rooms=["player", "spectator"])
     state = bot.RuntimeState()
     state.begin_game("game1", "starting")
@@ -1178,25 +1178,24 @@ def test_play_game_sends_hello_after_first_ply(monkeypatch, tmp_path):
     monkeypatch.setattr(bot, "notify", lambda cfg, text: notifications.append(text))
     monkeypatch.setattr(bot, "choose_move", lambda *args, **kwargs: bot.MoveDecision(chess.Move.from_uci("e7e5"), score_cp=0))
     monkeypatch.setattr(bot, "bot_make_move", lambda *args, **kwargs: None)
-    monkeypatch.setattr(
-        bot,
-        "bot_game_stream",
-        lambda token, game_id: iter(
-            [
-                {
-                    "type": "gameFull",
-                    "white": {"id": "maia5", "name": "maia5", "title": "BOT", "rating": 1510},
-                    "black": {"id": "labzerobot0", "name": "LabZeroBot0", "title": "BOT", "rating": 1500},
-                    "state": {"moves": "", "wtime": 180000, "btime": 180000},
-                },
-                {"type": "gameState", "moves": "e2e4", "wtime": 180000, "btime": 180000},
-                {"type": "gameState", "moves": "e2e4 e7e5", "status": "draw"},
-            ]
-        ),
-    )
+    chats_before_first_move: list[int] = []
+
+    def stream(token, game_id):
+        yield {
+            "type": "gameFull",
+            "white": {"id": "maia5", "name": "maia5", "title": "BOT", "rating": 1510},
+            "black": {"id": "labzerobot0", "name": "LabZeroBot0", "title": "BOT", "rating": 1500},
+            "state": {"moves": "", "wtime": 180000, "btime": 180000},
+        }
+        chats_before_first_move.append(len(chats))
+        yield {"type": "gameState", "moves": "e2e4", "wtime": 180000, "btime": 180000}
+        yield {"type": "gameState", "moves": "e2e4 e7e5", "status": "draw"}
+
+    monkeypatch.setattr(bot, "bot_game_stream", stream)
 
     bot.play_game("token", object(), "game1", "labzerobot0", cfg, state)
 
+    assert chats_before_first_move == [2]
     assert len(chats) == 4
     assert chats[0][2:] == ("player", bot.format_chat(cfg.hello, me="labzerobot0", opponent="maia5"))
     assert chats[1][2:] == ("spectator", bot.format_chat(cfg.hello, me="labzerobot0", opponent="maia5"))
@@ -1205,6 +1204,22 @@ def test_play_game_sends_hello_after_first_ply(monkeypatch, tmp_path):
     assert len(notifications) == 2
     assert "▶️ START game1" in notifications[0]
     assert "🤝 DRAW game1" in notifications[1]
+
+
+@pytest.mark.parametrize(
+    ("text", "warned"),
+    [
+        ("Hi! github.com/carlok/labzero", True),
+        ("See https://example.net/x", True),
+        ("Hi! I'm LabZero (carlok/labzero on GitHub). Good luck!", False),
+        ("Hi! I'm {me}. Good luck!", False),
+    ],
+)
+def test_warn_about_chat_links(monkeypatch, tmp_path, text, warned):
+    lines: list[str] = []
+    monkeypatch.setattr(bot, "log", lambda tag, message, *args: lines.append(message))
+    bot.warn_about_chat_links(make_config(tmp_path, hello=text))
+    assert bool(lines) is warned
 
 
 def test_play_game_reconnects_after_transient_stream_drop(monkeypatch, tmp_path):

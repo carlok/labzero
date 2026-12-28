@@ -1300,6 +1300,17 @@ def format_chat(text: str, *, me: str, opponent: str) -> str:
     return text.replace("{me}", me).replace("{opponent}", opponent).strip()
 
 
+# Lichess silently drops chat from bot accounts that contains a link, while the
+# API still answers 200. Bare domains count as links too.
+CHAT_LINK_RE = re.compile(r"https?://|\b(?:\w+\.)+(?:com|org|edu)\b", re.IGNORECASE)
+
+
+def warn_about_chat_links(cfg: BotConfig) -> None:
+    for name, text in (("hello", cfg.hello), ("goodbye", cfg.goodbye)):
+        if CHAT_LINK_RE.search(text):
+            log("CONFIG", f"{name} contains a link; Lichess will not show it: {text!r}", Color.YELLOW)
+
+
 def maybe_chat(token: str, game_id: str, room: str, text: str) -> None:
     if not text:
         return
@@ -1838,8 +1849,7 @@ def play_game(
                 )
                 last_logged_opponent_moves = moves
 
-            # Lichess UI drops player chat posted before the first ply (API still returns 200).
-            if not hello_sent and moves.strip() and game_full is not None and color is not None:
+            if not hello_sent and game_full is not None and color is not None:
                 opponent = game_player_name(game_full, "black" if color == chess.WHITE else "white")
                 maybe_chat_rooms(token, game_id, cfg.chat_rooms, format_chat(cfg.hello, me=account_id, opponent=opponent))
                 hello_sent = True
@@ -2596,6 +2606,7 @@ def run_live(
 
     games_text = f" games={games_limit}" if games_limit is not None else ""
     selection_text = " selection=closest-superior" if closest_superior else ""
+    warn_about_chat_links(cfg)
     log(
         "CONFIG",
         f"mode={mode} rated={str(cfg.rated).lower()} tc={cfg.clock_limit // 60}+{cfg.clock_increment} "
