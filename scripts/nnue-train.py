@@ -18,12 +18,40 @@ REC = np.dtype([("f", "<u2", 32), ("cp", "<i2"), ("n", "u1"), ("res", "u1")])
 QA, QB, SCALE, BUCKETS, PAD = 255, 64, 400, 8, 768
 
 
-def load(paths, games=()):
-    parts = [np.fromfile(p, dtype=REC) for p in paths]
-    for p in parts:
-        p["res"] = 255  # evaluated positions without a game result
-    a = np.concatenate(parts + [np.fromfile(p, dtype=REC) for p in games])
+def arrays(a):
     return a["f"].astype(np.int16), a["cp"].astype(np.float32), ((a["n"].astype(np.int64) - 2) // 4).clip(0, 7), a["res"].copy()
+
+
+class Data:
+    """Training files read in shuffled portions, so that they need not fit in memory."""
+
+    BLOCK = 1 << 17  # consecutive records read together
+    POOL = 96  # blocks mixed and shuffled together
+
+    def __init__(self, paths, games):
+        self.parts = [(np.memmap(p, dtype=REC, mode="r"), g) for ps, g in ((paths, False), (games, True)) for p in ps]
+        self.blocks = [(i, k) for i, (a, _) in enumerate(self.parts) for k in range(0, len(a), self.BLOCK)]
+        self.n = sum(len(a) for a, _ in self.parts)
+
+    def read(self, i, k):
+        a, is_game = self.parts[i]
+        a = np.array(a[k:k + self.BLOCK])
+        if not is_game:
+            a["res"] = 255  # evaluated position without a game result
+        return a
+
+    def batches(self, size, rng, dev):
+        order = rng.permutation(len(self.blocks))
+        rest = np.empty(0, dtype=REC)
+        for p in range(0, len(order), self.POOL):
+            a = np.concatenate([rest] + [self.read(*self.blocks[j]) for j in order[p:p + self.POOL]])
+            a_order = torch.from_numpy(rng.permutation(len(a)))
+            full = len(a) // size * size
+            t = [torch.from_numpy(x).to(dev) for x in arrays(a)]
+            for s in range(0, full, size):
+                i = a_order[s:s + size].to(dev)
+                yield [x[i] for x in t]
+            rest = a[a_order[full:].numpy()]  # goes into the next portion
 
 
 def zone_table(zones):
@@ -114,11 +142,13 @@ def main():
     expand = lambda pats: [p for g in pats for p in sorted(glob.glob(g))]
     dev = "mps" if torch.backends.mps.is_available() else "cpu"
     torch.manual_seed(1)
-    t = [torch.from_numpy(x).to(dev) for x in load(expand(a.train), expand(a.games))]
-    vals = {"eval": [torch.from_numpy(x).to(dev) for x in load([a.val])]}
+    data = Data(expand(a.train), expand(a.games))
+    rng = np.random.default_rng(1)
+    held_out = lambda ps: [torch.from_numpy(x).to(dev) for x in arrays(np.concatenate([np.fromfile(p, dtype=REC) for p in ps]))]
+    vals = {"eval": held_out([a.val])}
     if a.val_games:
-        vals["self-play"] = [torch.from_numpy(x).to(dev) for x in load([], expand(a.val_games))]
-    n = len(t[1])
+        vals["self-play"] = held_out(expand(a.val_games))
+    n = data.n
     net = Net(a.hidden, a.zones)
     if a.init:
         net.load(a.init)
@@ -135,11 +165,9 @@ def main():
     print(f"device={dev} positions={n} steps={steps}", flush=True)
     for ep in range(a.epochs):
         t0, tot = time.time(), 0.0
-        perm = torch.randperm(n, device="cpu")
-        for s in range(n // a.batch):
-            i = perm[s * a.batch:(s + 1) * a.batch].to(dev)
-            p = torch.sigmoid(net(t[0][i], t[2][i], ep >= a.epochs * (1 - a.qat)))
-            loss = (p - target(t[1][i], t[3][i])).abs().pow(2.5).mean()
+        for s, (f, cp, bucket, res) in enumerate(data.batches(a.batch, rng, dev)):
+            p = torch.sigmoid(net(f, bucket, ep >= a.epochs * (1 - a.qat)))
+            loss = (p - target(cp, res)).abs().pow(2.5).mean()
             opt.zero_grad(set_to_none=True)
             loss.backward()
             opt.step()

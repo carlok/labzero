@@ -1,5 +1,5 @@
 //! Self-play training data: random openings, then fixed-node games.
-//! Usage: datagen <out-prefix> <threads> <minutes> <nodes> <seed>
+//! Usage: datagen <out-prefix> <threads> <minutes> <nodes> <seed> [network]
 
 use std::fs::File;
 use std::io::{BufWriter, Write};
@@ -12,12 +12,20 @@ use labzero::movegen::generate_legal_moves;
 use labzero::search::{SearchLimits, Searcher, MATE_BOUND};
 use labzero_tools::record;
 
+/// A game stops once the score has been at least this large for eight plies.
+/// Single positions this good were won 98% of the time; stopping here leaves
+/// more of the data for positions that are still being fought over.
+const DECIDED: i32 = 700;
+
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
     let n = |i: usize| a[i].parse::<u64>().unwrap();
     let (threads, nodes, seed) = (n(1), n(3), n(4));
     let end = Instant::now() + Duration::from_secs(n(2) * 60);
     labzero::magic::init();
+    if let Some(path) = a.get(5) {
+        labzero::nnue::load_from_file(path).expect("network");
+    }
     let (games, positions) = (AtomicU64::new(0), AtomicU64::new(0));
     let results: [AtomicU64; 3] = Default::default();
     std::thread::scope(|scope| {
@@ -102,8 +110,8 @@ fn game(s: &mut Searcher, rng: &mut u64, nodes: u64) -> Option<(Vec<[u8; 68]>, u
             -r.score
         };
         winning = match view {
-            1200.. => winning.max(0) + 1,
-            ..=-1200 => winning.min(0) - 1,
+            v if v >= DECIDED => winning.max(0) + 1,
+            v if v <= -DECIDED => winning.min(0) - 1,
             _ => 0,
         };
         drawish = if view.abs() <= 5 { drawish + 1 } else { 0 };
