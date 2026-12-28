@@ -48,3 +48,24 @@ makes the point estimate a little optimistic.
 | After network and tuning work | 120 | 42.5% | −52 [−98, −9] |
 
 One of the 120 games ended on time; the side was not recorded.
+
+## Previous release, and opening books
+
+50 ms per move, one thread, starting from 51 four-ply openings taken from real
+Lichess games, so that books apply. Books are in Polyglot format and are read by
+the match script. "A" is a private merge of many books (58.6 million entries);
+"B" holds one Stockfish move for each of 1.5 million positions.
+
+| Match | Games | Score | Elo |
+|-------|------:|------:|-----|
+| v0.6.3 vs Stockfish at 2000 | 50 | 55.0% | +35 [−40, +113] |
+| v0.6.3 with book A vs Stockfish at 2000 | 50 | 58.0% | +56 [−53, +178] |
+| v0.6.3 vs Stockfish at 3190 | 20 | 0% | no win or draw |
+| v0.7.0 vs Stockfish at 3190 | 160 | 47.8% | −15 [−59, +28] |
+| v0.7.0 with book A vs Stockfish at 3190 | 160 | 48.1% | −13 [−57, +31] |
+| v0.7.0 vs v0.6.3, both with book A | 30 | 96.7% | 28 wins, 2 draws |
+| v0.7.0 with book A vs without (50k nodes) | 260 | 57.7% | +54 [+23, +85] |
+| v0.7.0 with book B vs without (50k nodes) | 260 | 56.9% | +48 [+18, +79] |
+
+A book helps against the same engine without one, but no gain is visible against
+Stockfish.
