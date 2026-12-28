@@ -296,6 +296,9 @@ seconds so short rated blocks sample more than one nearby bot when possible.
 The recent-opponent cooldown is persisted in `opponent_cooldown_file`, so it
 also survives separate `run-local.sh --games ...` invocations.
 
+A game is aborted if the opponent has not made a first move after
+`first_move_timeout_sec` (default 60), so a silent opponent cannot block the bot.
+
 Lichess also enforces bot-vs-bot daily limits on your account. The API does not
 provide a "remaining games" endpoint, so the runner keeps a local UTC-day
 counter and stops outgoing bot challenges before the known 100/day ceiling. The

@@ -1,4 +1,5 @@
 import json
+import threading
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -1601,3 +1602,67 @@ def test_format_chat_and_color_helpers():
     assert bot.challenge_rating({"challenger": {"rating": "bad"}}) is None
     assert bot.bot_color_from_full({"white": {"id": "lab"}, "black": {"id": "maia"}}, "lab") == chess.WHITE
     assert bot.bot_color_from_full({"white": {"id": "lab"}, "black": {"id": "maia"}}, "maia") == chess.BLACK
+
+
+@pytest.mark.parametrize("bot_is_white", [True, False])
+def test_play_game_aborts_when_opponent_never_moves(monkeypatch, tmp_path, bot_is_white):
+    cfg = replace(make_config(tmp_path), first_move_timeout_sec=0.05)
+    state = bot.RuntimeState()
+    state.begin_game("game1", "starting")
+    aborted = threading.Event()
+    chats: list[str] = []
+    monkeypatch.setattr(bot, "bot_abort", lambda token, game_id: aborted.set())
+    monkeypatch.setattr(bot, "maybe_chat", lambda token, game_id, room, text: chats.append(text))
+    monkeypatch.setattr(bot, "notify", lambda *args: None)
+    monkeypatch.setattr(bot, "choose_move", lambda *args, **kwargs: bot.MoveDecision(chess.Move.from_uci("e2e4"), score_cp=0))
+    monkeypatch.setattr(bot, "bot_make_move", lambda *args, **kwargs: None)
+    me = {"id": "labzerobot0", "name": "LabZeroBot0", "title": "BOT", "rating": 1500}
+    other = {"id": "silent", "name": "Silent", "title": "BOT", "rating": 1510}
+
+    def stream(token, game_id):
+        white, black = (me, other) if bot_is_white else (other, me)
+        yield {"type": "gameFull", "white": white, "black": black, "state": {"moves": "", "status": "started"}}
+        moves = "e2e4" if bot_is_white else ""
+        if bot_is_white:
+            yield {"type": "gameState", "moves": moves, "status": "started"}
+        assert aborted.wait(5)
+        yield {"type": "gameState", "moves": moves, "status": "aborted"}
+
+    monkeypatch.setattr(bot, "bot_game_stream", stream)
+    bot.play_game("token", object(), "game1", "labzerobot0", cfg, state)
+
+    assert state.active_count() == 0
+    assert cfg.goodbye not in chats
+
+
+def test_no_abort_once_opponent_moved_and_retry_after_error(monkeypatch):
+    calls: list[str] = []
+
+    def failing_then_ok(token, game_id):
+        calls.append(game_id)
+        if len(calls) == 1:
+            raise bot.ApiError("HTTP 503")
+
+    monkeypatch.setattr(bot, "bot_abort", failing_then_ok)
+    moved = threading.Event()
+    bot.abort_without_first_move("token", "g", moved, 0.01, retry_sec=0.01)
+    assert calls == ["g", "g"]
+    moved.set()
+    bot.abort_without_first_move("token", "g", moved, 0.01, retry_sec=0.01)
+    assert calls == ["g", "g"]
+
+
+def test_event_loop_aborts_second_game_but_not_the_active_one(monkeypatch, tmp_path):
+    state = bot.RuntimeState()
+    state.begin_game("current", "playing")
+    aborted: list[str] = []
+    monkeypatch.setattr(bot, "bot_abort", lambda token, game_id: aborted.append(game_id))
+
+    def events(token):
+        yield {"type": "gameStart", "game": {"id": "current"}}
+        yield {"type": "gameStart", "game": {"id": "late"}}
+        state.stop.set()
+
+    monkeypatch.setattr(bot, "bot_event_stream", events)
+    bot.run_event_loop("token", object(), "labzerobot0", make_config(tmp_path), state)
+    assert aborted == ["late"]

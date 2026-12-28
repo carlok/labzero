@@ -101,6 +101,8 @@ opponent_cooldown_file = "lichess_bot/local/opponent-cooldown.json"
 challenge_interval_sec = 90
 cancel_stale_outgoing_challenges = true
 opponent_cooldown_sec = 1200
+# Abort a game if the opponent has not made a first move after this long.
+first_move_timeout_sec = 60
 heartbeat_sec = 25
 
 # Sidecar online-bot rating radar. It writes JSONL snapshots under local/.

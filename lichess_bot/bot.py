@@ -253,6 +253,7 @@ class BotConfig:
     radar_allow_provisional: bool
     cancel_stale_outgoing_challenges: bool
     opponent_cooldown_sec: int
+    first_move_timeout_sec: float
     @classmethod
     def from_dict(cls, cfg: dict[str, Any], rated_override: bool | None) -> "BotConfig":
         rated = bool(cfg.get("rated", False)) if rated_override is None else rated_override
@@ -352,6 +353,7 @@ class BotConfig:
             radar_allow_provisional=bool(cfg.get("radar_allow_provisional", cfg.get("allow_provisional", False))),
             cancel_stale_outgoing_challenges=bool(cfg.get("cancel_stale_outgoing_challenges", True)),
             opponent_cooldown_sec=max(0, int(cfg.get("opponent_cooldown_sec", 20 * 60))),
+            first_move_timeout_sec=max(10.0, float(cfg.get("first_move_timeout_sec", 60))),
         )
 
 
@@ -532,6 +534,10 @@ class RuntimeState:
                 return False
             self._active[game_id] = text
             return True
+
+    def is_active(self, game_id: str) -> bool:
+        with self._lock:
+            return game_id in self._active
 
     def begin_game(self, game_id: str, text: str) -> None:
         with self._lock:
@@ -1419,7 +1425,7 @@ def should_accept_draw_offer(
 
 
 TERMINAL_GAME_STATUSES = frozenset(
-    {"mate", "resign", "draw", "stalemate", "timeout", "outoftime", "aborted"}
+    {"mate", "resign", "draw", "stalemate", "timeout", "outoftime", "aborted", "noStart", "cheat", "unknownFinish"}
 )
 
 
@@ -1735,7 +1741,7 @@ def finish_played_game(
         f"{result_symbol} {result_text} {game_id} result={result} status={terminal_status(game_state) or board.result()}{matchup}{extra}",
         Color.MAGENTA,
     )
-    if game_full and color is not None:
+    if game_full and color is not None and terminal_status(game_state) not in ("aborted", "noStart"):
         opponent = game_player_name(game_full, "black" if color == chess.WHITE else "white")
         maybe_chat_rooms(token, game_id, cfg.chat_rooms, format_chat(cfg.goodbye, me=account_id, opponent=opponent))
     pgn_path = save_pgn(cfg, game_id, board, game_full, game_state)
@@ -1775,6 +1781,33 @@ def resilient_bot_game_stream(token: str, game_id: str, state: RuntimeState) -> 
             time.sleep(delay)
 
 
+def try_abort(token: str, game_id: str) -> bool:
+    try:
+        bot_abort(token, game_id)
+        return True
+    except Exception as exc:
+        log("API", f"abort ignored for {game_id}: {describe_error(exc)}", Color.GRAY)
+        return False
+
+
+def abort_without_first_move(
+    token: str,
+    game_id: str,
+    opponent_moved: threading.Event,
+    timeout: float,
+    *,
+    retry_sec: float = 15.0,
+    attempts: int = 4,
+) -> None:
+    """Abort a game whose opponent never plays; otherwise it blocks the bot for good."""
+    if opponent_moved.wait(timeout):
+        return
+    for _ in range(attempts):
+        log("PLAYING", f"{game_id} no first move from the opponent after {timeout:.0f}s; aborting", Color.YELLOW)
+        if try_abort(token, game_id) or opponent_moved.wait(retry_sec):
+            return
+
+
 def play_game(
     token: str,
     engine: chess.engine.SimpleEngine,
@@ -1793,6 +1826,7 @@ def play_game(
     draw_count = 0
     hello_sent = False
     finished = False
+    opponent_moved = threading.Event()
     state.update_game(game_id, "starting")
     try:
         for event in resilient_bot_game_stream(token, game_id, state):
@@ -1807,6 +1841,11 @@ def play_game(
                 side = "white" if color == chess.WHITE else "black"
                 state.update_game(game_id, f"color={side}")
                 if first_full:
+                    threading.Thread(
+                        target=abort_without_first_move,
+                        args=(token, game_id, opponent_moved, cfg.first_move_timeout_sec),
+                        daemon=True,
+                    ).start()
                     log("START", f"▶️ {game_id} bot={side} {matchup_label(event)}", Color.RED)
                     notify(cfg, notify_message_start(game_id, cfg, color, event))
                     opponent_player = player_obj(event, "black" if color == chess.WHITE else "white")
@@ -1825,6 +1864,8 @@ def play_game(
             moves = str(game_state.get("moves", ""))
             board = board_from_moves(moves)
             ply = board.ply()
+            if ply >= (2 if color == chess.WHITE else 1):
+                opponent_moved.set()
             state.update_game(game_id, f"ply={ply} turn={'white' if board.turn else 'black'}")
 
             if (
@@ -1968,6 +2009,7 @@ def play_game(
                 )
             last_handled_moves = f"{moves} {decision.move.uci()}".strip()
     finally:
+        opponent_moved.set()
         state.end_game(game_id, finished=finished)
 
 
@@ -2102,7 +2144,10 @@ def run_event_loop(
                     if not game_id:
                         continue
                     if not state.try_begin_game(game_id, "starting", cfg.max_parallel_games):
-                        log("CHALLENGE", f"gameStart {game_id} while busy; ignoring", Color.YELLOW)
+                        # The event stream also repeats the game being played after a reconnect.
+                        if not state.is_active(game_id):
+                            log("CHALLENGE", f"gameStart {game_id} while busy; aborting it", Color.YELLOW)
+                            try_abort(token, game_id)
                         continue
                     log("PLAYING", f"gameStart {game_id}", Color.RED)
                     threading.Thread(
