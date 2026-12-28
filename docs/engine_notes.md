@@ -58,6 +58,7 @@ plus a reserve for the game.
 | `tools/src/bin/datagen.rs` | self-play training data |
 | `tools/src/bin/prep.rs` | convert evaluated positions |
 | `tools/src/bin/bookgen.rs` | opening book from our own searches |
+| `engine/src/polyglot.rs` | reads Polyglot books: set `BookFile` to a `.bin` file and `OwnBook` to true |
 | `scripts/nnue-train.py` | network trainer (`.venv-host-test`) |
 
 ## Removed
