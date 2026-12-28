@@ -15,6 +15,8 @@ pub struct NullUndo {
 #[derive(Clone, Debug)]
 pub struct Board {
     pub pieces: [Bitboard; 12],
+    /// Per-colour occupancy, kept in sync with `pieces`.
+    pub colors: [Bitboard; 2],
     /// Square -> piece redundant index, kept in sync with `pieces` for O(1)
     /// `piece_at`. Maintained incrementally by make/unmake.
     pub mailbox: [Option<Piece>; 64],
@@ -24,6 +26,10 @@ pub struct Board {
     pub halfmove: u16,
     pub fullmove: u16,
     pub hash: u64,
+    /// Zobrist key over pawns only (indexes evaluation-correction tables).
+    pub pawn_hash: u64,
+    /// Zobrist keys over each colour's pieces other than pawns.
+    pub side_hash: [u64; 2],
     pub history: Vec<Undo>,
     pub rep_keys: Vec<u64>,
 }
@@ -40,17 +46,14 @@ impl Default for Board {
 }
 
 impl Board {
+    #[inline(always)]
     pub fn occupied(&self) -> Bitboard {
-        let mut o = 0u64;
-        for b in &self.pieces {
-            o |= b;
-        }
-        o
+        self.colors[0] | self.colors[1]
     }
 
+    #[inline(always)]
     pub fn color_bb(&self, color: Color) -> Bitboard {
-        let base = color.index() * 6;
-        self.pieces[base..base + 6].iter().fold(0u64, |a, &b| a | b)
+        self.colors[color.index()]
     }
 
     #[inline(always)]
@@ -61,6 +64,10 @@ impl Board {
     /// Rebuild the mailbox from the piece bitboards (used at construction).
     pub fn sync_mailbox(&mut self) {
         self.mailbox = [None; 64];
+        self.colors = [
+            self.pieces[..6].iter().fold(0, |a, b| a | b),
+            self.pieces[6..].iter().fold(0, |a, b| a | b),
+        ];
         for kind in [
             PieceKind::Pawn,
             PieceKind::Knight,
@@ -87,32 +94,42 @@ impl Board {
         Square(b.trailing_zeros() as u8)
     }
 
+    #[inline]
     pub fn is_square_attacked(&self, sq: Square, by: Color) -> bool {
-        let occ = self.occupied();
-        let their_pawns = self.pieces[crate::square::piece_index(by, PieceKind::Pawn)];
-        if pawn_attack_bb(sq, by.opposite()) & their_pawns != 0 {
+        self.attacked_with_occ(sq, by, self.occupied())
+    }
+
+    /// Is `sq` attacked by `by`, with sliders seeing the occupancy `occ`?
+    #[inline]
+    pub fn attacked_with_occ(&self, sq: Square, by: Color, occ: Bitboard) -> bool {
+        let p = &self.pieces[by.index() * 6..by.index() * 6 + 6];
+        if pawn_attack_bb(sq, by.opposite()) & p[0] != 0
+            || knight_attack_bb(sq) & p[1] != 0
+            || king_attack_bb(sq) & p[5] != 0
+        {
             return true;
         }
-        let their_knights = self.pieces[crate::square::piece_index(by, PieceKind::Knight)];
-        if knight_attack_bb(sq) & their_knights != 0 {
-            return true;
-        }
-        let their_kings = self.pieces[crate::square::piece_index(by, PieceKind::King)];
-        if king_attack_bb(sq) & their_kings != 0 {
-            return true;
-        }
-        let their_bishops = self.pieces[crate::square::piece_index(by, PieceKind::Bishop)];
-        let their_queens = self.pieces[crate::square::piece_index(by, PieceKind::Queen)];
-        let diag = crate::magic::bishop_attacks(sq, occ);
-        if diag & (their_bishops | their_queens) != 0 {
-            return true;
-        }
-        let their_rooks = self.pieces[crate::square::piece_index(by, PieceKind::Rook)];
-        let ortho = crate::magic::rook_attacks(sq, occ);
-        if ortho & (their_rooks | their_queens) != 0 {
-            return true;
-        }
-        false
+        crate::magic::bishop_attacks(sq, occ) & (p[2] | p[4]) != 0
+            || crate::magic::rook_attacks(sq, occ) & (p[3] | p[4]) != 0
+    }
+
+    /// All pieces of both colours attacking `sq` under occupancy `occ`.
+    #[inline]
+    pub fn attackers_to(&self, sq: Square, occ: Bitboard) -> Bitboard {
+        let p = &self.pieces;
+        (pawn_attack_bb(sq, Color::Black) & p[0])
+            | (pawn_attack_bb(sq, Color::White) & p[6])
+            | (knight_attack_bb(sq) & (p[1] | p[7]))
+            | (king_attack_bb(sq) & (p[5] | p[11]))
+            | (crate::magic::bishop_attacks(sq, occ) & (p[2] | p[4] | p[8] | p[10]))
+            | (crate::magic::rook_attacks(sq, occ) & (p[3] | p[4] | p[9] | p[10]))
+    }
+
+    /// Enemy pieces giving check to the side to move.
+    #[inline]
+    pub fn checkers(&self) -> Bitboard {
+        let king = self.king_square(self.stm);
+        self.attackers_to(king, self.occupied()) & self.color_bb(self.stm.opposite())
     }
 
     pub fn in_check(&self, color: Color) -> bool {
@@ -132,13 +149,44 @@ impl Board {
         self.repetition_count_current() >= 2
     }
 
+    /// How often the current position already occurred. Only positions since
+    /// the last capture or pawn move can match, and only with the same side to
+    /// move, so scan backwards two plies at a time.
     pub fn repetition_count_current(&self) -> usize {
         let key = self.hash;
-        self.rep_keys.iter().filter(|&&k| k == key).count()
+        self.rep_keys
+            .iter()
+            .rev()
+            .take(self.halfmove as usize)
+            .skip(1)
+            .step_by(2)
+            .filter(|&&k| k == key)
+            .count()
+    }
+
+    /// Neither side can possibly mate: bare kings plus at most one minor, or
+    /// only bishops that all stand on one square colour.
+    pub fn insufficient_material(&self) -> bool {
+        let p = &self.pieces;
+        if p[0] | p[6] | p[3] | p[9] | p[4] | p[10] != 0 {
+            return false;
+        }
+        let knights = p[1] | p[7];
+        let bishops = p[2] | p[8];
+        if (knights | bishops).count_ones() <= 1 {
+            return true;
+        }
+        const DARK: u64 = 0xAA55_AA55_AA55_AA55;
+        knights == 0 && (bishops & DARK == 0 || bishops & !DARK == 0)
+    }
+
+    /// Plies played since the start of the game, from the move counters.
+    pub fn game_ply(&self) -> u32 {
+        (self.fullmove.max(1) as u32 - 1) * 2 + self.stm.index() as u32
     }
 
     pub fn is_draw(&self) -> bool {
-        self.halfmove >= 100 || self.is_repetition()
+        self.halfmove >= 100 || self.is_repetition() || self.insufficient_material()
     }
 
     pub fn is_checkmate(&self) -> bool {
@@ -174,6 +222,56 @@ impl Board {
         h
     }
 
+    pub fn compute_pawn_hash(&self) -> u64 {
+        let mut h = 0;
+        for idx in [0usize, 6] {
+            let mut b = self.pieces[idx];
+            while let Some(sq) = crate::square::pop_lsb(&mut b) {
+                h ^= zobrist::piece_key(idx, sq);
+            }
+        }
+        h
+    }
+
+    pub fn compute_side_hash(&self) -> [u64; 2] {
+        let mut h = [0; 2];
+        for idx in 0..12 {
+            let mut b = if idx % 6 == 0 { 0 } else { self.pieces[idx] };
+            while let Some(sq) = crate::square::pop_lsb(&mut b) {
+                h[idx / 6] ^= zobrist::piece_key(idx, sq);
+            }
+        }
+        h
+    }
+
+    /// Every square attacked by `by`.
+    pub fn attack_map(&self, by: Color) -> Bitboard {
+        use crate::square::{king_attack_bb, pop_lsb};
+        const A: u64 = 0x0101_0101_0101_0101;
+        let p = &self.pieces[by.index() * 6..by.index() * 6 + 6];
+        let (west, east) = (p[0] & !A, p[0] & !(A << 7));
+        let mut map = if by == Color::White {
+            west << 7 | east << 9
+        } else {
+            west >> 9 | east >> 7
+        };
+        map |= king_attack_bb(self.king_square(by));
+        let mut b = p[1];
+        while let Some(sq) = pop_lsb(&mut b) {
+            map |= knight_attack_bb(sq);
+        }
+        let occ = self.occupied();
+        b = p[2] | p[4];
+        while let Some(sq) = pop_lsb(&mut b) {
+            map |= crate::magic::bishop_attacks(sq, occ);
+        }
+        b = p[3] | p[4];
+        while let Some(sq) = pop_lsb(&mut b) {
+            map |= crate::magic::rook_attacks(sq, occ);
+        }
+        map
+    }
+
     pub fn push_rep(&mut self) {
         self.rep_keys.push(self.hash);
     }
@@ -182,6 +280,7 @@ impl Board {
         let undo = NullUndo {
             ep_square: self.ep_square,
         };
+        self.push_rep();
         if let Some(ep) = self.ep_square {
             self.hash ^= zobrist::ep_file_key(ep.file());
             self.ep_square = None;
@@ -192,6 +291,7 @@ impl Board {
     }
 
     pub fn unnull_move(&mut self, undo: NullUndo) {
+        self.rep_keys.pop();
         self.stm = self.stm.opposite();
         self.hash ^= zobrist::side_key();
         if let Some(ep) = undo.ep_square {
@@ -207,6 +307,15 @@ impl Board {
             + bit_count(self.pieces[base + PieceKind::Bishop.index()])
             + bit_count(self.pieces[base + PieceKind::Rook.index()])
             + bit_count(self.pieces[base + PieceKind::Queen.index()])
+    }
+
+    /// Pawns and at most one minor piece: having to move is often a
+    /// disadvantage here, so "what if I passed" says little.
+    pub fn zugzwang_prone(&self, color: Color) -> bool {
+        let base = color.index() * 6;
+        let heavy = self.pieces[base + PieceKind::Rook.index()]
+            | self.pieces[base + PieceKind::Queen.index()];
+        heavy == 0 && self.non_pawn_material(color) <= 1
     }
 }
 

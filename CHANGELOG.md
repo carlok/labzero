@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Engine rebuilt:** legal move generation, corrected exchange evaluation, new principal variation search with modern pruning and extensions, new clock handling for sudden death, increment and moves-to-go. Notes in `docs/engine_notes.md`, match results in `docs/match_results_2026-12.md`.
+- **Evaluation:** a neural network is built into the binary (`engine/nets/default.lzc`). It was trained from random weights on public Stockfish-evaluated positions and 13M positions of our own self-play. `NnueFile=none` switches to the classical evaluation.
+- **UCI:** `Ponder`, `ponderhit`, `MoveOverhead`, `OwnBook`/`BookFile`, `NnueFile`. A `movetime` sent with clocks is a cap.
+- **Tooling:** `tools/` has a match runner (SPRT, SPSA), self-play data generation and a book builder; `scripts/nnue-train.py` trains the network.
+- **Lichess:** `deploy/lichess/` runs the bot as a service on a Linux VM.
+- **Removed:** `labzero selfplay` and the `LABZERO_NNUE*`, `LABZERO_POLICY*` and `LABZERO_ROOT_POLICY` variables. The host sprint, NNUE and policy scripts that use them no longer apply.
 - **Build:** default release profile now uses thin LTO, one codegen unit, and panic abort at the workspace root.
 - **Tooling:** added `scripts/host-nps-bench.sh` for repeatable host NPS probes across thread counts and fixed FENs.
 - **Tooling:** added `scripts/build-host-and-bot-engine.sh` to refresh `target/release/labzero` and gitignored bot binary copies.

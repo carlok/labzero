@@ -14,7 +14,8 @@ Engine name: `labzero`
 | `position startpos moves ...` | yes |
 | `position fen ...` | yes |
 | `position fen ... moves ...` | yes |
-| `go` | yes — supports `depth`, `movetime`, `wtime`, `btime`, `winc`, `binc`, `movestogo`, `infinite` |
+| `go` | yes — supports `depth`, `movetime`, `wtime`, `btime`, `winc`, `binc`, `movestogo`, `nodes`, `infinite`, `ponder`, and a per-move allowance plus a reserve, `free <ms> bank <ms>` |
+| `ponderhit` | yes — the pondered search continues on our own clock |
 | `stop` | yes |
 | `quit` | yes |
 
@@ -30,12 +31,22 @@ Runs perft from optional FEN (default start position).
 
 | Option | Type | Default | Notes |
 |--------|------|---------|-------|
-| `Hash` | spin (MB) | 64 | Transposition table size (1–1024) |
-| `Threads` | spin | 1 | Lazy SMP workers (1–8); strength ladder uses **1** |
+| `Hash` | spin (MB) | 64 | Transposition table size (1–4096) |
+| `Threads` | spin | 1 | Lazy SMP workers (1–64); strength tests use **1** |
+| `Ponder` | check | false | Accepted for GUIs; pondering is driven by `go ponder` |
 | `OwnBook` | check | false | Enable opening book |
-| `BookFile` | string | — | Load UCI move lines from file (EPD-derived paths ok) |
+| `BookFile` | string | — | UCI move lines from the start position; `!` marks an opponent's move |
+| `NnueFile` | string | embedded | Replace the built-in network (`none` = hand-written evaluation) |
+| `MoveOverhead` | spin (ms) | 10 | Taken off every clock |
+| `PlyCap` | spin | 0 | The game is drawn at this ply (for events that cap game length); 0 = no cap |
 
-Search emits `info depth score cp nodes nps time` after each completed iterative-deepening iteration.
+`go free F bank B`: `F` ms are free on every move and do not carry over; `B` is
+one reserve for the whole game, spent only beyond `F`.
+
+With `LABZERO_TUNE` set in the environment, `uci` also lists the search
+constants in `engine/src/tune.rs`; they can be set by name either way.
+
+Search emits `info depth seldepth score nodes nps time pv` after each completed iterative-deepening iteration.
 
 ## Protocol matrix (Phase D2)
 

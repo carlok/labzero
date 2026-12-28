@@ -1,6 +1,7 @@
 [workspace]
 members = [
     "engine",
+    "tools",
     "verifier/rust/cozy_crosscheck",
     "verifier/rust/shakmaty_crosscheck",
 ]

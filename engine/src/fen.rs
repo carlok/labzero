@@ -14,6 +14,7 @@ impl Board {
 
         let mut board = Board {
             pieces: [0; 12],
+            colors: [0; 2],
             mailbox: [None; 64],
             stm: if parts[1] == "w" {
                 Color::White
@@ -27,6 +28,8 @@ impl Board {
             halfmove: parts.get(4).and_then(|s| s.parse().ok()).unwrap_or(0),
             fullmove: parts.get(5).and_then(|s| s.parse().ok()).unwrap_or(1),
             hash: 0,
+            pawn_hash: 0,
+            side_hash: [0; 2],
             history: Vec::new(),
             rep_keys: Vec::new(),
         };
@@ -77,6 +80,8 @@ impl Board {
 
         board.sync_mailbox();
         board.hash = board.compute_hash();
+        board.pawn_hash = board.compute_pawn_hash();
+        board.side_hash = board.compute_side_hash();
         Ok(board)
     }
 

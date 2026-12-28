@@ -1,188 +1,236 @@
-use std::sync::Mutex;
+//! Lock-free transposition table.
+//!
+//! Each 16-byte entry holds `key ^ data` next to `data`, so an entry torn by
+//! two threads writing at once simply fails its key check. Four entries share a
+//! cache line, and entries from older searches are replaced first.
 
-use crate::mov::Move;
+use std::sync::atomic::{AtomicU64, AtomicU8, Ordering::Relaxed};
 
-const MATE_SCORE: i32 = 30_000;
-const NUM_SHARDS: usize = 64;
-const SHARD_MASK: usize = NUM_SHARDS - 1;
-const SHARD_SHIFT: u32 = 6;
+use crate::mov::{Move, MoveKind};
+use crate::piece::PieceKind;
+use crate::search::MATE_BOUND;
+use crate::square::Square;
 
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub enum TtFlag {
-    Exact,
-    Lower,
-    Upper,
+    Upper = 1,
+    Lower = 2,
+    Exact = 3,
 }
 
-#[derive(Copy, Clone)]
-struct TtEntry {
-    key: u64,
-    score: i32,
-    depth: u8,
-    flag: TtFlag,
-    best_move: Option<Move>,
-    complete: bool,
+#[derive(Copy, Clone, Debug)]
+pub struct TtHit {
+    pub score: i32,
+    pub eval: i32,
+    pub depth: i32,
+    pub flag: TtFlag,
+    pub best_move: Option<Move>,
+    pub was_pv: bool,
 }
 
-impl TtEntry {
-    const fn empty() -> Self {
-        Self {
-            key: 0,
-            score: 0,
-            depth: 0,
-            flag: TtFlag::Exact,
-            best_move: None,
-            complete: false,
-        }
-    }
+#[derive(Default)]
+struct Entry {
+    check: AtomicU64,
+    data: AtomicU64,
 }
 
-struct TtShard {
-    entries: Mutex<Vec<TtEntry>>,
-    mask: usize,
-}
-
-impl TtShard {
-    fn new(capacity: usize) -> Self {
-        let n = capacity.next_power_of_two().max(16);
-        Self {
-            entries: Mutex::new(vec![TtEntry::empty(); n]),
-            mask: n - 1,
-        }
-    }
-
-    fn len(&self) -> usize {
-        self.entries.lock().map(|e| e.len()).unwrap_or(0)
-    }
-
-    fn clear(&self) {
-        if let Ok(mut entries) = self.entries.lock() {
-            for e in entries.iter_mut() {
-                *e = TtEntry::empty();
-            }
-        }
-    }
-
-    fn probe(
-        &self,
-        key: u64,
-        slot: usize,
-        ply: usize,
-    ) -> Option<(i32, u8, TtFlag, Option<Move>, bool)> {
-        let entries = self.entries.lock().ok()?;
-        let e = &entries[slot & self.mask];
-        if e.key == key {
-            Some((
-                from_tt_score(e.score, ply),
-                e.depth,
-                e.flag,
-                e.best_move,
-                e.complete,
-            ))
-        } else {
-            None
-        }
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn store(
-        &self,
-        key: u64,
-        slot: usize,
-        depth: u8,
-        flag: TtFlag,
-        score: i32,
-        best_move: Option<Move>,
-        ply: usize,
-        complete: bool,
-    ) {
-        let Ok(mut entries) = self.entries.lock() else {
-            return;
-        };
-        let idx = slot & self.mask;
-        let e = &mut entries[idx];
-        if e.key == key && e.depth > depth {
-            return;
-        }
-        if e.key != 0 && e.key != key && e.depth > depth {
-            return;
-        }
-        *e = TtEntry {
-            key,
-            score: to_tt_score(score, ply),
-            depth,
-            flag,
-            best_move,
-            complete,
-        };
-    }
-}
+#[derive(Default)]
+#[repr(align(64))]
+struct Bucket([Entry; 4]);
 
 pub struct TranspositionTable {
-    shards: Vec<TtShard>,
+    buckets: Vec<Bucket>,
+    age: AtomicU8,
+}
+
+const AGE_MASK: u8 = 31;
+
+fn pack_move(mv: Option<Move>) -> u16 {
+    let Some(m) = mv else { return 0 };
+    let kind = match (m.kind, m.promotion) {
+        (_, Some(p)) => 5 + p.index() as u16, // 6..=9
+        (MoveKind::DoublePush, _) => 1,
+        (MoveKind::Capture, _) => 2,
+        (MoveKind::Castle, _) => 3,
+        (MoveKind::EnPassant, _) => 4,
+        _ => 0,
+    };
+    m.from.0 as u16 | (m.to.0 as u16) << 6 | kind << 12
+}
+
+fn unpack_move(v: u16) -> Option<Move> {
+    if v == 0 {
+        return None;
+    }
+    let (from, to) = (Square((v & 63) as u8), Square((v >> 6 & 63) as u8));
+    let promo = |k| Some(Move::promotion(from, to, k));
+    let kind = match v >> 12 {
+        0 => MoveKind::Quiet,
+        1 => MoveKind::DoublePush,
+        2 => MoveKind::Capture,
+        3 => MoveKind::Castle,
+        4 => MoveKind::EnPassant,
+        6 => return promo(PieceKind::Knight),
+        7 => return promo(PieceKind::Bishop),
+        8 => return promo(PieceKind::Rook),
+        _ => return promo(PieceKind::Queen),
+    };
+    Some(Move {
+        from,
+        to,
+        promotion: None,
+        kind,
+    })
+}
+
+/// Bits: move 0-15, score 16-31, eval 32-47, depth 48-55, flag 56-57,
+/// pv 58, age 59-63.
+fn age_of(data: u64) -> u8 {
+    (data >> 59) as u8
+}
+
+fn depth_of(data: u64) -> i32 {
+    (data >> 48) as u8 as i32
 }
 
 impl TranspositionTable {
-    pub fn new(size: usize) -> Self {
-        let total = size.next_power_of_two().max(1024);
-        let per_shard = (total / NUM_SHARDS).next_power_of_two().max(16);
-        let shards = (0..NUM_SHARDS).map(|_| TtShard::new(per_shard)).collect();
-        Self { shards }
-    }
-
-    fn locate(key: u64) -> (usize, usize) {
-        let k = key as usize;
-        let shard_id = k & SHARD_MASK;
-        let slot = k >> SHARD_SHIFT;
-        (shard_id, slot)
-    }
-
-    pub fn clear(&self) {
-        for shard in &self.shards {
-            shard.clear();
+    pub fn new(mb: usize) -> Self {
+        let n = (mb.max(1) << 20) / std::mem::size_of::<Bucket>();
+        Self {
+            buckets: (0..n).map(|_| Bucket::default()).collect(),
+            age: AtomicU8::new(0),
         }
     }
 
-    pub fn entry_count(&self) -> usize {
-        self.shards.iter().map(TtShard::len).sum()
+    pub fn size_mb(&self) -> usize {
+        (self.buckets.len() * std::mem::size_of::<Bucket>()) >> 20
     }
 
-    pub fn probe(&self, key: u64, ply: usize) -> Option<(i32, u8, TtFlag, Option<Move>, bool)> {
-        let (shard_id, slot) = Self::locate(key);
-        self.shards[shard_id].probe(key, slot, ply)
+    pub fn clear(&self) {
+        for e in self.buckets.iter().flat_map(|b| &b.0) {
+            e.check.store(0, Relaxed);
+            e.data.store(0, Relaxed);
+        }
+        self.age.store(0, Relaxed);
+    }
+
+    /// Call once per search so that older entries become replaceable.
+    pub fn new_search(&self) {
+        self.age
+            .store(self.age.load(Relaxed).wrapping_add(1) & AGE_MASK, Relaxed);
+    }
+
+    #[inline(always)]
+    fn bucket(&self, key: u64) -> &Bucket {
+        let i = (key as u128 * self.buckets.len() as u128) >> 64;
+        &self.buckets[i as usize]
+    }
+
+    #[inline(always)]
+    pub fn prefetch(&self, key: u64) {
+        let ptr: *const Bucket = self.bucket(key);
+        #[cfg(target_arch = "x86_64")]
+        // SAFETY: prefetching has no architectural effect; the pointer is valid.
+        unsafe {
+            use std::arch::x86_64::{_mm_prefetch, _MM_HINT_T0};
+            _mm_prefetch::<_MM_HINT_T0>(ptr.cast());
+        }
+        #[cfg(target_arch = "aarch64")]
+        // SAFETY: as above.
+        unsafe {
+            std::arch::asm!("prfm pldl1keep, [{0}]", in(reg) ptr, options(nostack, readonly, preserves_flags));
+        }
+        #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+        let _ = ptr;
+    }
+
+    pub fn probe(&self, key: u64, ply: usize) -> Option<TtHit> {
+        for e in &self.bucket(key).0 {
+            let data = e.data.load(Relaxed);
+            if data != 0 && e.check.load(Relaxed) ^ data == key {
+                return Some(TtHit {
+                    best_move: unpack_move(data as u16),
+                    score: from_tt((data >> 16) as i16 as i32, ply),
+                    eval: (data >> 32) as i16 as i32,
+                    depth: depth_of(data),
+                    flag: match data >> 56 & 3 {
+                        1 => TtFlag::Upper,
+                        2 => TtFlag::Lower,
+                        _ => TtFlag::Exact,
+                    },
+                    was_pv: data >> 58 & 1 != 0,
+                });
+            }
+        }
+        None
     }
 
     #[allow(clippy::too_many_arguments)]
     pub fn store(
         &self,
         key: u64,
-        depth: u8,
+        depth: i32,
         flag: TtFlag,
         score: i32,
+        eval: i32,
         best_move: Option<Move>,
         ply: usize,
-        complete: bool,
+        pv: bool,
     ) {
-        let (shard_id, slot) = Self::locate(key);
-        self.shards[shard_id].store(key, slot, depth, flag, score, best_move, ply, complete);
+        let age = self.age.load(Relaxed);
+        let mut slot = None;
+        let mut worst = i32::MAX;
+        for e in &self.bucket(key).0 {
+            let data = e.data.load(Relaxed);
+            if data == 0 || e.check.load(Relaxed) ^ data == key {
+                slot = Some((e, data));
+                break;
+            }
+            let behind = age.wrapping_sub(age_of(data)) & AGE_MASK;
+            let value = depth_of(data) - 4 * behind as i32;
+            if value < worst {
+                worst = value;
+                slot = Some((e, data));
+            }
+        }
+        let Some((e, old)) = slot else { return };
+        let same = old != 0 && e.check.load(Relaxed) ^ old == key;
+        // Keep a clearly deeper result for the same position from this search.
+        if same && flag != TtFlag::Exact && depth_of(old) > depth + 4 && age_of(old) == age {
+            return;
+        }
+        let mut mv = pack_move(best_move);
+        if mv == 0 && same {
+            mv = old as u16;
+        }
+        let data = mv as u64
+            | (to_tt(score, ply) as i16 as u16 as u64) << 16
+            | (eval.clamp(-32_000, 32_000) as i16 as u16 as u64) << 32
+            | (depth.clamp(0, 255) as u64) << 48
+            | (flag as u64) << 56
+            | (pv as u64) << 58
+            | (age as u64) << 59;
+        e.check.store(key ^ data, Relaxed);
+        e.data.store(data, Relaxed);
     }
 }
 
-fn to_tt_score(score: i32, ply: usize) -> i32 {
-    if score > MATE_SCORE - 1000 {
-        score.saturating_add(ply as i32)
-    } else if score < -MATE_SCORE + 1000 {
-        score.saturating_sub(ply as i32)
+/// Mate scores are stored relative to the node, not to the root.
+fn to_tt(score: i32, ply: usize) -> i32 {
+    if score >= MATE_BOUND {
+        score + ply as i32
+    } else if score <= -MATE_BOUND {
+        score - ply as i32
     } else {
         score
     }
 }
 
-fn from_tt_score(score: i32, ply: usize) -> i32 {
-    if score > MATE_SCORE - 1000 {
-        score.saturating_sub(ply as i32)
-    } else if score < -MATE_SCORE + 1000 {
-        score.saturating_add(ply as i32)
+fn from_tt(score: i32, ply: usize) -> i32 {
+    if score >= MATE_BOUND {
+        score - ply as i32
+    } else if score <= -MATE_BOUND {
+        score + ply as i32
     } else {
         score
     }
@@ -191,73 +239,47 @@ fn from_tt_score(score: i32, ply: usize) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Arc;
-    use std::thread;
+    use crate::movegen::generate_legal_moves;
+    use crate::search::MATE_SCORE;
+    use crate::Board;
 
     #[test]
-    fn mate_score_roundtrip() {
-        let ply = 5;
-        let mate = -MATE_SCORE + 3;
-        assert_eq!(from_tt_score(to_tt_score(mate, ply), ply), mate);
-    }
-
-    #[test]
-    fn total_capacity_matches_request() {
-        let tt = TranspositionTable::new(1 << 20);
-        assert_eq!(tt.entry_count(), 1 << 20);
-    }
-
-    #[test]
-    fn cross_shard_store_probe() {
-        let tt = TranspositionTable::new(4096);
-        let key_a = 0x1000_u64;
-        let key_b = 0x2001_u64;
-        assert_ne!(
-            TranspositionTable::locate(key_a).0,
-            TranspositionTable::locate(key_b).0
-        );
-
-        tt.store(key_a, 4, TtFlag::Exact, 42, None, 0, true);
-        tt.store(key_b, 5, TtFlag::Lower, -17, None, 1, true);
-
-        let a = tt.probe(key_a, 0).expect("key_a");
-        assert_eq!(a.0, 42);
-        assert_eq!(a.1, 4);
-        assert_eq!(a.2, TtFlag::Exact);
-
-        let b = tt.probe(key_b, 1).expect("key_b");
-        assert_eq!(b.0, -17);
-        assert_eq!(b.1, 5);
-        assert_eq!(b.2, TtFlag::Lower);
-    }
-
-    #[test]
-    fn clear_empties_all_shards() {
-        let tt = TranspositionTable::new(1024);
-        tt.store(0xABCD, 3, TtFlag::Exact, 10, None, 0, true);
-        assert!(tt.probe(0xABCD, 0).is_some());
-        tt.clear();
-        assert!(tt.probe(0xABCD, 0).is_none());
-    }
-
-    #[test]
-    fn concurrent_probe_store_smoke() {
-        let tt = Arc::new(TranspositionTable::new(1 << 16));
-        let mut handles = Vec::new();
-        for t in 0..8 {
-            let tt = Arc::clone(&tt);
-            handles.push(thread::spawn(move || {
-                for i in 0..500 {
-                    let key = (t as u64) << 32 | i;
-                    tt.store(key, 3, TtFlag::Exact, i as i32, None, 0, true);
-                    let _ = tt.probe(key, 0);
-                }
-            }));
+    fn entry_roundtrip_keeps_every_field() {
+        let tt = TranspositionTable::new(1);
+        let b = Board::from_fen("r3k2r/1P6/8/3pP3/8/8/P7/R3K2R w KQkq d6 0 1").unwrap();
+        for (i, mv) in generate_legal_moves(&b).into_iter().enumerate() {
+            let key = 0x9E37_79B9_7F4A_7C15u64.wrapping_mul(i as u64 + 1);
+            tt.store(key, 7, TtFlag::Lower, -123, 45, Some(mv), 3, true);
+            let hit = tt.probe(key, 3).unwrap();
+            assert_eq!(hit.best_move, Some(mv));
+            assert_eq!((hit.score, hit.eval, hit.depth), (-123, 45, 7));
+            assert_eq!(hit.flag, TtFlag::Lower);
+            assert!(hit.was_pv);
         }
-        for h in handles {
-            h.join().expect("thread panicked");
+    }
+
+    #[test]
+    fn mate_scores_are_relative_to_the_node() {
+        let tt = TranspositionTable::new(1);
+        tt.store(99, 5, TtFlag::Exact, MATE_SCORE - 9, 0, None, 4, false);
+        assert_eq!(tt.probe(99, 2).unwrap().score, MATE_SCORE - 7);
+    }
+
+    #[test]
+    fn old_deep_entries_give_way_to_new_searches() {
+        let tt = TranspositionTable::new(1);
+        for i in 0..4u64 {
+            tt.store(i + 1, 20, TtFlag::Exact, 0, 0, None, 0, false);
         }
-        let mate = -MATE_SCORE + 3;
-        assert_eq!(from_tt_score(to_tt_score(mate, 2), 2), mate);
+        for _ in 0..8 {
+            tt.new_search();
+        }
+        tt.store(77, 1, TtFlag::Exact, 5, 0, None, 0, false);
+        assert_eq!(tt.probe(77, 0).unwrap().score, 5);
+    }
+
+    #[test]
+    fn size_matches_request() {
+        assert_eq!(TranspositionTable::new(16).size_mb(), 16);
     }
 }

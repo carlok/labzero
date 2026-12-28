@@ -218,6 +218,43 @@ struct Tables {
     pawn: [[u64; 64]; 2],
     bishop: Vec<SquareMagic>,
     rook: Vec<SquareMagic>,
+    /// Squares strictly between two aligned squares.
+    between: Vec<[u64; 64]>,
+    /// The whole line through two aligned squares.
+    line: Vec<[u64; 64]>,
+}
+
+/// Build the attack tables now instead of on first use, which would otherwise
+/// be charged to the clock of the first move.
+pub fn init() {
+    LazyLock::force(&TABLES);
+}
+
+fn line_tables() -> (Vec<[u64; 64]>, Vec<[u64; 64]>) {
+    let mut between = vec![[0u64; 64]; 64];
+    let mut line = vec![[0u64; 64]; 64];
+    for a in 0..64usize {
+        for b in 0..64usize {
+            for dirs in [&BISHOP_DIRS, &ROOK_DIRS] {
+                let (abit, bbit) = (1u64 << a, 1u64 << b);
+                if a != b && ray_attacks(a, 0, dirs) & bbit != 0 {
+                    between[a][b] = ray_attacks(a, bbit, dirs) & ray_attacks(b, abit, dirs);
+                    line[a][b] = (ray_attacks(a, 0, dirs) & ray_attacks(b, 0, dirs)) | abit | bbit;
+                }
+            }
+        }
+    }
+    (between, line)
+}
+
+#[inline(always)]
+pub fn between(a: Square, b: Square) -> Bitboard {
+    TABLES.between[(a.0 & 63) as usize][(b.0 & 63) as usize]
+}
+
+#[inline(always)]
+pub fn line(a: Square, b: Square) -> Bitboard {
+    TABLES.line[(a.0 & 63) as usize][(b.0 & 63) as usize]
 }
 
 static TABLES: LazyLock<Tables> = LazyLock::new(|| {
@@ -229,7 +266,10 @@ static TABLES: LazyLock<Tables> = LazyLock::new(|| {
     let rook = (0..64)
         .map(|sq| build_square_magic(sq, &ROOK_DIRS, &mut rng))
         .collect();
+    let (between, line) = line_tables();
     Tables {
+        between,
+        line,
         knight: knight_table(),
         king: king_table(),
         pawn: pawn_table(),

@@ -76,6 +76,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "labzero-tools"
+version = "0.1.0"
+dependencies = [
+ "labzero",
+]
+
+[[package]]
 name = "libc"
 version = "0.2.186"
 source = "registry+https://github.com/rust-lang/crates.io-index"

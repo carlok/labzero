@@ -1,0 +1,22 @@
+# systemd unit for the Lichess bot; see README.md in this folder.
+[Unit]
+Description=labzero Lichess bot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=labzero
+WorkingDirectory=/opt/labzero
+# Reads lichess_bot/config.toml and the token from lichess_bot/.env.
+ExecStart=/opt/labzero/lichess_bot/run-local.sh --challenge-loop --unrated
+Restart=always
+RestartSec=30
+
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/labzero/lichess_bot
+
+[Install]
+WantedBy=multi-user.target

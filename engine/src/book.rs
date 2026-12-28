@@ -1,22 +1,26 @@
+//! Opening book: a text file with one line of UCI moves per row, all from the
+//! standard start position. Every position on a line suggests its next move, so
+//! transpositions are found and leaving a line simply ends the book.
+
+use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::board::Board;
-use crate::fen::STARTPOS_FEN;
 use crate::mov::Move;
 use crate::movegen::generate_legal_moves;
 
+#[derive(Default)]
 pub struct Book {
-    lines: Vec<Vec<Move>>,
+    /// Position key -> suggested moves with how many lines contain them.
+    moves: HashMap<u64, Vec<(Move, u32)>>,
     enabled: bool,
 }
 
 impl Book {
     pub fn new() -> Self {
-        Self {
-            lines: Vec::new(),
-            enabled: false,
-        }
+        Self::default()
     }
 
     pub fn set_enabled(&mut self, enabled: bool) {
@@ -24,59 +28,89 @@ impl Book {
     }
 
     pub fn load_file(&mut self, path: &Path) -> std::io::Result<()> {
-        let text = fs::read_to_string(path)?;
-        self.lines.clear();
-        for line in text.lines() {
-            let line = line.trim();
-            if line.is_empty() || line.starts_with('#') {
-                continue;
-            }
-            let mut board = Board::from_fen(STARTPOS_FEN).expect("startpos");
-            let mut seq = Vec::new();
-            for token in line.split_whitespace() {
-                if let Some(mv) = resolve_move(&board, token) {
-                    board.make_move(mv);
-                    seq.push(mv);
-                }
-            }
-            if !seq.is_empty() {
-                self.lines.push(seq);
-            }
-        }
+        self.load_text(&fs::read_to_string(path)?);
         Ok(())
     }
 
-    pub fn probe(&self, board: &Board, ply: usize) -> Option<Move> {
-        if !self.enabled || self.lines.is_empty() {
+    /// A token starting with `!` is played on the board but not suggested: it
+    /// stands for an opponent's move we would not choose ourselves.
+    fn load_text(&mut self, text: &str) {
+        self.moves.clear();
+        for line in text.lines().filter(|l| !l.trim_start().starts_with('#')) {
+            let mut board = Board::default();
+            for token in line.split_whitespace() {
+                let (uci, suggest) = match token.strip_prefix('!') {
+                    Some(rest) => (rest, false),
+                    None => (token, true),
+                };
+                let legal = generate_legal_moves(&board);
+                let Some(mv) = legal.into_iter().find(|m| m.to_uci() == uci) else {
+                    break;
+                };
+                if suggest {
+                    let known = self.moves.entry(board.hash).or_default();
+                    match known.iter_mut().find(|(m, _)| *m == mv) {
+                        Some((_, n)) => *n += 1,
+                        None => known.push((mv, 1)),
+                    }
+                }
+                board.make_move(mv);
+            }
+        }
+    }
+
+    /// A suggested move, chosen at random in proportion to its line count.
+    pub fn probe(&self, board: &Board) -> Option<Move> {
+        if !self.enabled {
             return None;
         }
-        let idx = ply % self.lines.len();
-        let line = &self.lines[idx];
-        let mut b = board.clone();
-        for &mv in line {
-            let legal = generate_legal_moves(&b);
-            if !legal.contains(&mv) {
-                return legal.first().copied();
-            }
-            if b.history.len() == ply {
-                return Some(mv);
-            }
-            let undo = b.make_move(mv);
-            b.history.push(undo);
-        }
-        None
+        let known = self.moves.get(&board.hash)?;
+        let total: u32 = known.iter().map(|(_, n)| n).sum();
+        let seed = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.subsec_nanos() as u64);
+        let mut pick = ((seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 33) % total as u64) as u32;
+        let legal = generate_legal_moves(board);
+        known
+            .iter()
+            .find(|(_, n)| {
+                let hit = pick < *n;
+                pick = pick.wrapping_sub(if hit { 0 } else { *n });
+                hit
+            })
+            .map(|(m, _)| *m)
+            .filter(|m| legal.contains(m))
     }
 }
 
-fn resolve_move(board: &Board, uci: &str) -> Option<Move> {
-    let partial = Move::from_uci(uci)?;
-    generate_legal_moves(board)
-        .into_iter()
-        .find(|m| m.from == partial.from && m.to == partial.to && m.promotion == partial.promotion)
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-impl Default for Book {
-    fn default() -> Self {
-        Self::new()
+    fn after(moves: &str) -> Board {
+        let mut b = Board::default();
+        for uci in moves.split_whitespace() {
+            let mv = generate_legal_moves(&b)
+                .into_iter()
+                .find(|m| m.to_uci() == uci)
+                .unwrap();
+            b.make_move(mv);
+        }
+        b
+    }
+
+    #[test]
+    fn suggests_moves_by_position_and_is_silent_elsewhere() {
+        let mut book = Book::new();
+        book.load_text("# comment\nd2d4 g8f6 c2c4 e7e6 g1f3\n!e2e4 e7e5\n");
+        assert!(book.probe(&Board::default()).is_none(), "off by default");
+        book.set_enabled(true);
+        let uci = |b: &Board| book.probe(b).map(Move::to_uci);
+        assert_eq!(uci(&Board::default()).as_deref(), Some("d2d4"));
+        assert_eq!(uci(&after("e2e4")).as_deref(), Some("e7e5"));
+        // Same position by another move order.
+        assert_eq!(uci(&after("c2c4 e7e6 d2d4 g8f6")).as_deref(), Some("g1f3"));
+        assert_eq!(uci(&after("a2a4")), None);
+        assert_eq!(uci(&after("e2e4 e7e5 g1f3")), None);
     }
 }

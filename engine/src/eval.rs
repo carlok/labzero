@@ -249,16 +249,6 @@ fn mobility(board: &Board, phase: i32) -> i32 {
     s
 }
 
-/// Search-facing static evaluation: uses the NNUE network when one is loaded,
-/// otherwise the classical hand-crafted eval below. Both return a score in
-/// centipawns from the side-to-move's perspective.
-pub fn search_eval(board: &Board) -> i32 {
-    match crate::nnue::evaluate(board) {
-        Some(v) => v,
-        None => evaluate(board),
-    }
-}
-
 pub fn evaluate(board: &Board) -> i32 {
     let phase = game_phase(board);
     let mut score = 0i32;
@@ -283,7 +273,6 @@ pub fn evaluate(board: &Board) -> i32 {
     score += passed_pawns(board, phase);
     score += mobility(board, phase);
     score += king_safety(board);
-    score += bare_king_mate_drive(board);
 
     if board.stm == Color::White {
         score
@@ -292,51 +281,46 @@ pub fn evaluate(board: &Board) -> i32 {
     }
 }
 
-fn bare_king_mate_drive(board: &Board) -> i32 {
-    let white = bare_king_rook_score(board, Color::White);
-    let black = bare_king_rook_score(board, Color::Black);
-    white - black
-}
-
-fn bare_king_rook_score(board: &Board, strong: Color) -> i32 {
-    let weak = strong.opposite();
-    if !has_only_king_and_one_rook(board, strong) || !has_only_king(board, weak) {
+/// Extra guidance when one side has only its king left and the other can force
+/// mate: push the lone king to the edge (to a corner of the bishop's colour in
+/// bishop-and-knight endings) and bring the kings together. Side-to-move view.
+#[inline]
+pub fn endgame_drive(board: &Board) -> i32 {
+    let bare = |c: Color| board.color_bb(c).count_ones() == 1;
+    let (strong, weak) = match (bare(Color::White), bare(Color::Black)) {
+        (false, true) => (Color::White, Color::Black),
+        (true, false) => (Color::Black, Color::White),
+        _ => return 0,
+    };
+    let p = &board.pieces[strong.index() * 6..strong.index() * 6 + 6];
+    let (minors, bishops, knights) = (p[1] | p[2], p[2], p[1]);
+    let heavy = p[3] | p[4] != 0;
+    let minor_mate = minors.count_ones() >= 2
+        && bishops != 0
+        && (knights != 0 || !board.insufficient_material());
+    if !heavy && !minor_mate {
         return 0;
     }
-
-    let weak_king = board.king_square(weak);
-    let strong_king = board.king_square(strong);
-    let edge_distance = weak_king
-        .file()
-        .min(7 - weak_king.file())
-        .min(weak_king.rank())
-        .min(7 - weak_king.rank()) as i32;
-    let corner_distance = [
-        Square::new(0, 0),
-        Square::new(0, 7),
-        Square::new(7, 0),
-        Square::new(7, 7),
-    ]
-    .iter()
-    .map(|&corner| king_distance(weak_king, corner))
-    .min()
-    .unwrap_or(0);
-    let king_distance = king_distance(strong_king, weak_king);
-
-    (3 - edge_distance) * 36 + (7 - corner_distance) * 6 + (7 - king_distance) * 10
-}
-
-fn has_only_king(board: &Board, color: Color) -> bool {
-    let base = color.index() * 6;
-    bit_count(board.color_bb(color)) == 1
-        && bit_count(board.pieces[base + PieceKind::King.index()]) == 1
-}
-
-fn has_only_king_and_one_rook(board: &Board, color: Color) -> bool {
-    let base = color.index() * 6;
-    bit_count(board.color_bb(color)) == 2
-        && bit_count(board.pieces[base + PieceKind::King.index()]) == 1
-        && bit_count(board.pieces[base + PieceKind::Rook.index()]) == 1
+    let lone = board.king_square(weak);
+    let (f, r) = (lone.file() as i32, lone.rank() as i32);
+    let edge = f.min(7 - f).min(r.min(7 - r));
+    let mut drive =
+        400 + (3 - edge) * 30 + (7 - king_distance(board.king_square(strong), lone)) * 12;
+    if !heavy && knights != 0 && bishops.count_ones() == 1 {
+        const DARK: u64 = 0xAA55_AA55_AA55_AA55;
+        // Dark corners are a1 and h8.
+        let to_corner = if bishops & DARK != 0 {
+            (f + r).min(14 - f - r)
+        } else {
+            (7 - f + r).min(7 + f - r)
+        };
+        drive += (7 - to_corner) * 40;
+    }
+    if board.stm == strong {
+        drive
+    } else {
+        -drive
+    }
 }
 
 fn king_distance(a: Square, b: Square) -> i32 {
@@ -529,7 +513,7 @@ mod tests {
         let edge = Board::from_fen("4k3/8/8/8/8/8/6R1/4K3 w - - 0 1").unwrap();
 
         assert!(
-            evaluate(&edge) > evaluate(&center),
+            endgame_drive(&edge) > endgame_drive(&center),
             "KRK should prefer the bare king near the edge"
         );
     }
@@ -540,7 +524,7 @@ mod tests {
         let close = Board::from_fen("8/8/8/2K1k3/8/8/6R1/8 w - - 0 1").unwrap();
 
         assert!(
-            evaluate(&close) > evaluate(&far),
+            endgame_drive(&close) > endgame_drive(&far),
             "KRK should prefer bringing the strong king closer"
         );
     }
@@ -551,7 +535,7 @@ mod tests {
         let edge = Board::from_fen("4k3/6r1/8/8/8/8/8/4K3 b - - 0 1").unwrap();
 
         assert!(
-            evaluate(&edge) > evaluate(&center),
+            endgame_drive(&edge) > endgame_drive(&center),
             "black KRK should prefer the bare king near the edge"
         );
     }
