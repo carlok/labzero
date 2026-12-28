@@ -67,7 +67,7 @@ pub fn see_ge(board: &Board, mv: Move, threshold: i32) -> bool {
         }
         winning = !winning;
         let piece = ours & p[base + kind];
-        occ &= !(piece & piece.wrapping_neg());
+        occ ^= 1 << piece.trailing_zeros();
         // Lines through the vacated square may open for sliders behind it.
         if matches!(kind, 0 | 2 | 4) {
             attackers |= bishop_attacks(mv.to, occ) & diagonal;

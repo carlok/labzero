@@ -121,10 +121,10 @@ impl Reductions {
         }
         self.made_for = wanted;
         let (base, div) = (wanted.0 as f64 / 100.0, wanted.1 as f64 / 100.0);
-        for d in 1..64 {
-            for m in 1..64 {
+        for (d, row) in self.table.iter_mut().enumerate().skip(1) {
+            for (m, cell) in row.iter_mut().enumerate().skip(1) {
                 let r = base + (d as f64).ln() * (m as f64).ln() / div;
-                self.table[d][m] = (r * 1024.0) as i32;
+                *cell = (r * 1024.0) as i32;
             }
         }
     }

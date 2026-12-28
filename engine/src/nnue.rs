@@ -58,17 +58,17 @@ impl Network {
         let row = |i: usize| {
             let mut r = Row([0; HIDDEN]);
             let at = i * HIDDEN * 2;
-            for (v, c) in r.0.iter_mut().zip(body[at..].chunks_exact(2)) {
-                *v = i16::from_le_bytes([c[0], c[1]]);
+            for (v, c) in r.0.iter_mut().zip(body[at..].as_chunks().0) {
+                *v = i16::from_le_bytes(*c);
             }
             r
         };
         let mut output_bias = [0; BUCKETS];
         for (v, c) in output_bias
             .iter_mut()
-            .zip(body[rows * HIDDEN * 2..].chunks_exact(4))
+            .zip(body[rows * HIDDEN * 2..].as_chunks().0)
         {
-            *v = i32::from_le_bytes(c.try_into().unwrap());
+            *v = i32::from_le_bytes(*c);
         }
         Ok(Self {
             // A network without zones uses the same weights in all of them.

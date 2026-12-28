@@ -13,7 +13,3 @@ name = "labzero"
 path = "src/main.rs"
 
 [dependencies]
-rand = "0.8"
-
-[dev-dependencies]
-rand = "0.8"
