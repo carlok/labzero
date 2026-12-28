@@ -1,367 +1,320 @@
-use std::io::{self, BufRead, Write};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
-use std::thread::{self, JoinHandle};
+//! UCI front end. Commands are read on the calling thread while one worker
+//! thread searches, so `stop`, `ponderhit` and `isready` are always answered.
 
-use rand::seq::SliceRandom;
+use std::io::{self, BufRead, Write};
+use std::sync::atomic::Ordering::Relaxed;
+use std::sync::{Arc, Mutex};
+use std::thread::{self, JoinHandle};
+use std::time::Duration;
 
 use crate::board::Board;
 use crate::book::Book;
 use crate::fen::STARTPOS_FEN;
 use crate::mov::Move;
 use crate::movegen::generate_legal_moves;
-use crate::search::{SearchInfo, SearchResult, SearchState};
-use crate::smp::{ensure_hash_size, run_search, EngineOptions};
-use crate::time::TimeControl;
+use crate::search::{format_uci_score, SearchInfo, Searcher};
+use crate::smp::run_search;
+use crate::time::{Signals, TimeControl};
+use crate::tt::TranspositionTable;
 
-static SEARCH_STATE: Mutex<Option<SearchState>> = Mutex::new(None);
-static ENGINE_OPTS: OnceLock<Mutex<EngineOptions>> = OnceLock::new();
-static STOP: OnceLock<Arc<AtomicBool>> = OnceLock::new();
-static BOOK: OnceLock<Mutex<Book>> = OnceLock::new();
+const DEFAULT_HASH_MB: usize = 64;
+const MAX_HASH_MB: usize = 4096;
+const MAX_THREADS: usize = 64;
+const SEARCH_STACK: usize = 16 << 20;
 
-fn engine_opts() -> &'static Mutex<EngineOptions> {
-    ENGINE_OPTS.get_or_init(|| Mutex::new(EngineOptions::default()))
+struct Engine {
+    board: Board,
+    searcher: Arc<Mutex<Searcher>>,
+    signals: Arc<Signals>,
+    book: Book,
+    threads: usize,
+    /// Safety margin taken off every clock we are given.
+    overhead_ms: u64,
+    ply_cap: u32,
+    worker: Option<JoinHandle<()>>,
 }
 
-fn stop_flag() -> Arc<AtomicBool> {
-    STOP.get_or_init(|| Arc::new(AtomicBool::new(false)))
-        .clone()
-}
-
-fn book() -> &'static Mutex<Book> {
-    BOOK.get_or_init(|| Mutex::new(Book::new()))
-}
-
-fn search_state() -> SearchState {
-    let mut guard = SEARCH_STATE.lock().expect("search state lock");
-    if guard.is_none() {
-        *guard = Some(SearchState::new());
-    }
-    guard.take().expect("search state")
-}
-
-fn restore_search_state(state: SearchState) {
-    *SEARCH_STATE.lock().expect("search state lock") = Some(state);
-}
-
-type SearchWorker = JoinHandle<()>;
-
-fn write_uci_line(out_lock: &Arc<Mutex<()>>, line: &str) {
-    if let Ok(_guard) = out_lock.lock() {
-        let stdout = io::stdout();
-        let mut out = stdout.lock();
-        let _ = writeln!(out, "{line}");
-        let _ = out.flush();
-    }
-}
-
-fn write_uci_bytes(out_lock: &Arc<Mutex<()>>, bytes: &[u8]) {
-    if let Ok(_guard) = out_lock.lock() {
-        let stdout = io::stdout();
-        let mut out = stdout.lock();
-        let _ = out.write_all(bytes);
-        let _ = out.flush();
-    }
-}
-
-fn stop_and_join_active_search(active: &mut Option<SearchWorker>) {
-    if let Some(handle) = active.take() {
-        stop_flag().store(true, Ordering::Relaxed);
-        let _ = handle.join();
-        stop_flag().store(false, Ordering::Relaxed);
-    }
-}
-
-fn spawn_go_worker(board: Board, tc: TimeControl, out_lock: Arc<Mutex<()>>) -> SearchWorker {
-    stop_flag().store(false, Ordering::Relaxed);
-    thread::spawn(move || {
-        let mut buf = Vec::new();
-        run_go_and_reply(&board, &tc, &mut buf);
-        write_uci_bytes(&out_lock, &buf);
-    })
+fn say(line: &str) {
+    let mut out = io::stdout().lock();
+    let _ = writeln!(out, "{line}");
+    let _ = out.flush();
 }
 
 pub fn run_uci_loop() {
-    let mut board = Board::from_fen(STARTPOS_FEN).expect("startpos");
-    let stdin = io::stdin();
-    let out_lock = Arc::new(Mutex::new(()));
-    let mut active_search: Option<SearchWorker> = None;
-
-    for line in stdin.lock().lines().map_while(Result::ok) {
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-
-        if trimmed == "uci" {
-            write_uci_line(&out_lock, "id name labzero");
-            write_uci_line(&out_lock, "id author labzero");
-            write_uci_line(
-                &out_lock,
-                &format!("id version {}", env!("CARGO_PKG_VERSION")),
-            );
-            write_uci_line(
-                &out_lock,
-                "option name Hash type spin default 64 min 1 max 1024",
-            );
-            write_uci_line(
-                &out_lock,
-                "option name Threads type spin default 1 min 1 max 8",
-            );
-            write_uci_line(&out_lock, "option name OwnBook type check default false");
-            write_uci_line(
-                &out_lock,
-                "option name NnueFile type string default <empty>",
-            );
-            write_uci_line(&out_lock, "uciok");
-        } else if trimmed == "isready" {
-            write_uci_line(&out_lock, "readyok");
-        } else if trimmed == "ucinewgame" {
-            stop_and_join_active_search(&mut active_search);
-            board = Board::from_fen(STARTPOS_FEN).expect("startpos");
-            board.rep_keys.clear();
-            let mut state = search_state();
-            state.clear();
-            restore_search_state(state);
-            stop_flag().store(false, Ordering::Relaxed);
-        } else if trimmed == "stop" {
-            stop_flag().store(true, Ordering::Relaxed);
-            stop_and_join_active_search(&mut active_search);
-        } else if trimmed == "quit" {
-            stop_and_join_active_search(&mut active_search);
+    crate::magic::init();
+    let signals = Arc::new(Signals::default());
+    let tt = Arc::new(TranspositionTable::new(DEFAULT_HASH_MB));
+    let mut engine = Engine {
+        board: Board::from_fen(STARTPOS_FEN).expect("startpos"),
+        searcher: Arc::new(Mutex::new(Searcher::new(tt, Arc::clone(&signals)))),
+        signals,
+        book: Book::new(),
+        threads: 1,
+        overhead_ms: 10,
+        ply_cap: 0,
+        worker: None,
+    };
+    // Touch the network now for the same reason as the attack tables.
+    let _ = crate::nnue::active();
+    for line in io::stdin().lock().lines().map_while(Result::ok) {
+        if !engine.handle(line.trim()) {
             break;
-        } else if let Some(rest) = trimmed.strip_prefix("setoption ") {
-            stop_and_join_active_search(&mut active_search);
-            apply_setoption(rest);
-        } else if let Some(rest) = trimmed.strip_prefix("position ") {
-            stop_and_join_active_search(&mut active_search);
-            apply_position(&mut board, rest);
-        } else if let Some(rest) = trimmed.strip_prefix("go ") {
-            stop_and_join_active_search(&mut active_search);
-            let tc = parse_go(rest);
-            active_search = Some(spawn_go_worker(board.clone(), tc, Arc::clone(&out_lock)));
-        } else if trimmed == "go" {
-            stop_and_join_active_search(&mut active_search);
-            active_search = Some(spawn_go_worker(
-                board.clone(),
-                TimeControl::default(),
-                Arc::clone(&out_lock),
-            ));
         }
     }
-
-    stop_and_join_active_search(&mut active_search);
+    engine.halt();
 }
 
-fn apply_setoption(rest: &str) {
-    let tokens: Vec<&str> = rest.split_whitespace().collect();
-    let mut i = 0;
-    while i < tokens.len() {
-        if tokens[i] == "name" {
-            i += 1;
-            let mut name = String::new();
-            while i < tokens.len() && tokens[i] != "value" {
-                if !name.is_empty() {
-                    name.push(' ');
-                }
-                name.push_str(tokens[i]);
-                i += 1;
+impl Engine {
+    /// Returns false when the engine should exit.
+    fn handle(&mut self, line: &str) -> bool {
+        let (cmd, rest) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
+        match cmd {
+            "uci" => self.identify(),
+            "isready" => say("readyok"),
+            "ucinewgame" => {
+                self.halt();
+                self.searcher.lock().unwrap().clear();
             }
-            let value = if i < tokens.len() && tokens[i] == "value" {
-                i += 1;
-                tokens.get(i).copied()
-            } else {
-                None
-            };
-            if let Some(v) = value {
-                match name.as_str() {
-                    "Hash" => {
-                        if let Ok(mb) = v.parse::<usize>() {
-                            let mut state = search_state();
-                            ensure_hash_size(&mut state, mb.clamp(1, 1024));
-                            restore_search_state(state);
-                            if let Ok(mut opts) = engine_opts().lock() {
-                                opts.hash_mb = mb.clamp(1, 1024);
-                            }
-                        }
-                    }
-                    "Threads" => {
-                        if let Ok(n) = v.parse::<usize>() {
-                            if let Ok(mut opts) = engine_opts().lock() {
-                                opts.threads = n.clamp(1, 8);
-                            }
-                        }
-                    }
-                    "OwnBook" => {
-                        let on = matches!(v, "true" | "True" | "1");
-                        if let Ok(mut book) = book().lock() {
-                            book.set_enabled(on);
-                        }
-                    }
-                    "BookFile" => {
-                        if let Ok(mut book) = book().lock() {
-                            let _ = book.load_file(std::path::Path::new(v));
-                        }
-                    }
-                    "NnueFile" => {
-                        if let Err(e) = crate::nnue::load_from_file(v) {
-                            eprintln!("{e}");
-                        }
-                    }
-                    _ => {}
+            "setoption" => {
+                self.halt();
+                self.set_option(rest);
+            }
+            "position" => {
+                self.halt();
+                match parse_position(rest) {
+                    Ok(board) => self.board = board,
+                    Err(e) => eprintln!("labzero: {e}"),
                 }
-                i += 1;
+            }
+            "go" => {
+                self.halt();
+                self.go(parse_go(rest));
+            }
+            "stop" => self.halt(),
+            "ponderhit" => self.signals.ponderhit(),
+            "quit" => return false,
+            _ => {}
+        }
+        true
+    }
+
+    fn identify(&self) {
+        say(&format!("id name labzero {}", env!("CARGO_PKG_VERSION")));
+        say("id author labzero");
+        say(&format!(
+            "option name Hash type spin default {DEFAULT_HASH_MB} min 1 max {MAX_HASH_MB}"
+        ));
+        say(&format!(
+            "option name Threads type spin default 1 min 1 max {MAX_THREADS}"
+        ));
+        say("option name Ponder type check default false");
+        say("option name OwnBook type check default false");
+        say("option name BookFile type string default <empty>");
+        say("option name NnueFile type string default <embedded>");
+        say("option name MoveOverhead type spin default 10 min 0 max 5000");
+        say("option name PlyCap type spin default 0 min 0 max 10000");
+        if std::env::var_os("LABZERO_TUNE").is_some() {
+            for p in crate::tune::ALL {
+                say(&format!(
+                    "option name {} type spin default {} min {} max {}",
+                    p.name, p.default, p.min, p.max
+                ));
             }
         }
-        i += 1;
+        say("uciok");
+    }
+
+    fn halt(&mut self) {
+        if let Some(worker) = self.worker.take() {
+            self.signals.stop.store(true, Relaxed);
+            let _ = worker.join();
+        }
+    }
+
+    fn set_option(&mut self, rest: &str) {
+        let Some(rest) = rest.trim().strip_prefix("name ") else {
+            return;
+        };
+        let (name, value) = rest.split_once(" value ").unwrap_or((rest, ""));
+        let (name, value) = (name.trim(), value.trim());
+        let number = value.parse::<u64>().ok();
+        match (name.to_ascii_lowercase().as_str(), number) {
+            ("hash", Some(mb)) => {
+                let mb = (mb as usize).clamp(1, MAX_HASH_MB);
+                let mut s = self.searcher.lock().unwrap();
+                if s.tt.size_mb() != mb {
+                    // Free the old table before allocating the new one.
+                    s.tt = Arc::new(TranspositionTable::new(1));
+                    s.tt = Arc::new(TranspositionTable::new(mb));
+                }
+            }
+            ("threads", Some(n)) => self.threads = (n as usize).clamp(1, MAX_THREADS),
+            ("moveoverhead", Some(ms)) => self.overhead_ms = ms.min(5_000),
+            ("plycap", Some(n)) => self.ply_cap = n.min(10_000) as u32,
+            ("ownbook", _) => self.book.set_enabled(value.eq_ignore_ascii_case("true")),
+            ("bookfile", _) => {
+                if let Err(e) = self.book.load_file(std::path::Path::new(value)) {
+                    eprintln!("labzero: cannot load book: {e}");
+                }
+            }
+            ("nnuefile", _) if !value.is_empty() && !value.starts_with('<') => {
+                if let Err(e) = crate::nnue::load_from_file(value) {
+                    eprintln!("{e}");
+                }
+            }
+            _ => {
+                if let Ok(v) = value.parse() {
+                    crate::tune::set(name, v);
+                }
+            }
+        }
+    }
+
+    fn go(&mut self, mut tc: TimeControl) {
+        let moves = generate_legal_moves(&self.board);
+        if moves.is_empty() {
+            say("bestmove 0000");
+            return;
+        }
+        if !tc.ponder {
+            if let Some(mv) = self.book.probe(&self.board) {
+                say(&format!("bestmove {}", mv.to_uci()));
+                return;
+            }
+        }
+        for t in [
+            &mut tc.wtime_ms,
+            &mut tc.btime_ms,
+            &mut tc.movetime_ms,
+            &mut tc.free_ms,
+        ]
+        .into_iter()
+        .flatten()
+        {
+            *t = t.saturating_sub(self.overhead_ms).max(1);
+        }
+        self.signals.begin(tc.ponder);
+        let board = self.board.clone();
+        let searcher = Arc::clone(&self.searcher);
+        let signals = Arc::clone(&self.signals);
+        let (threads, ply_cap) = (self.threads, self.ply_cap);
+        let worker = thread::Builder::new()
+            .stack_size(SEARCH_STACK)
+            .spawn(move || {
+                let mut s = searcher.lock().unwrap();
+                let result = run_search(&mut s, threads, &board, &tc, ply_cap, &mut print_info);
+                // `bestmove` must not be sent before `ponderhit` or `stop`.
+                while (signals.pondering.load(Relaxed) || tc.infinite)
+                    && !signals.stop.load(Relaxed)
+                {
+                    thread::sleep(Duration::from_millis(1));
+                }
+                let best = result.best_move.unwrap_or(moves[0]);
+                match result.ponder {
+                    Some(p) => say(&format!("bestmove {} ponder {}", best.to_uci(), p.to_uci())),
+                    None => say(&format!("bestmove {}", best.to_uci())),
+                }
+            })
+            .expect("spawn search");
+        self.worker = Some(worker);
     }
 }
 
-fn apply_position(board: &mut Board, rest: &str) {
-    let tokens: Vec<&str> = rest.split_whitespace().collect();
-    if tokens.is_empty() {
-        return;
+fn print_info(i: &SearchInfo) {
+    let pv: Vec<String> = i.pv.iter().map(|m| m.to_uci()).collect();
+    say(&format!(
+        "info depth {} seldepth {} {} nodes {} nps {} time {} pv {}",
+        i.depth,
+        i.seldepth,
+        format_uci_score(i.score),
+        i.nodes,
+        i.nodes * 1000 / i.time_ms.max(1),
+        i.time_ms,
+        pv.join(" ")
+    ));
+}
+
+fn parse_position(rest: &str) -> Result<Board, String> {
+    let (setup, moves) = match rest.split_once("moves") {
+        Some((s, m)) => (s.trim(), m),
+        None => (rest.trim(), ""),
+    };
+    let mut board = if setup == "startpos" {
+        Board::from_fen(STARTPOS_FEN)?
+    } else {
+        Board::from_fen(setup.strip_prefix("fen").unwrap_or(setup).trim())?
+    };
+    for uci in moves.split_whitespace() {
+        let mv = resolve_uci_move(&board, uci).ok_or_else(|| format!("illegal move {uci}"))?;
+        board.make_move(mv);
     }
-    let mut idx = 0;
-    if tokens[idx] == "startpos" {
-        *board = Board::from_fen(STARTPOS_FEN).expect("startpos");
-        idx += 1;
-    } else if tokens[idx] == "fen" {
-        idx += 1;
-        let mut fen_parts = Vec::new();
-        while idx < tokens.len() && tokens[idx] != "moves" {
-            fen_parts.push(tokens[idx]);
-            idx += 1;
-        }
-        let fen = fen_parts.join(" ");
-        *board = Board::from_fen(&fen).expect("fen");
-    }
-    board.rep_keys.clear();
-    if idx < tokens.len() && tokens[idx] == "moves" {
-        idx += 1;
-        while idx < tokens.len() {
-            if let Some(mv) = resolve_uci_move(board, tokens[idx]) {
-                let undo = board.make_move(mv);
-                board.history.push(undo);
-            }
-            idx += 1;
-        }
-    }
+    Ok(board)
 }
 
 fn resolve_uci_move(board: &Board, uci: &str) -> Option<Move> {
-    let partial = Move::from_uci(uci)?;
+    let want = Move::from_uci(uci)?;
     generate_legal_moves(board)
         .into_iter()
-        .find(|m| m.from == partial.from && m.to == partial.to && m.promotion == partial.promotion)
+        .find(|m| m.from == want.from && m.to == want.to && m.promotion == want.promotion)
 }
 
 fn parse_go(rest: &str) -> TimeControl {
     let mut tc = TimeControl::default();
-    let mut it = rest.split_whitespace();
+    let mut it = rest.split_whitespace().peekable();
     while let Some(k) = it.next() {
+        let mut number = || {
+            let v = it.peek()?.parse::<i64>().ok()?;
+            it.next();
+            Some(v.max(0) as u64)
+        };
         match k {
-            "depth" => tc.depth = it.next().and_then(|v| v.parse().ok()),
-            "movetime" => tc.movetime_ms = it.next().and_then(|v| v.parse().ok()),
-            "wtime" => tc.wtime_ms = it.next().and_then(|v| v.parse().ok()),
-            "btime" => tc.btime_ms = it.next().and_then(|v| v.parse().ok()),
-            "winc" => tc.winc_ms = it.next().and_then(|v| v.parse().ok()),
-            "binc" => tc.binc_ms = it.next().and_then(|v| v.parse().ok()),
-            "movestogo" => tc.movestogo = it.next().and_then(|v| v.parse().ok()),
+            "depth" => tc.depth = number().map(|v| v as u32),
+            "nodes" => tc.nodes = number(),
+            "movetime" => tc.movetime_ms = number(),
+            "wtime" => tc.wtime_ms = number(),
+            "btime" => tc.btime_ms = number(),
+            "winc" => tc.winc_ms = number(),
+            "binc" => tc.binc_ms = number(),
+            "movestogo" => tc.movestogo = number().map(|v| v as u32),
+            "free" => tc.free_ms = number(),
+            "bank" => tc.bank_ms = number(),
             "infinite" => tc.infinite = true,
+            "ponder" => tc.ponder = true,
             _ => {}
         }
+    }
+    if tc.movetime_ms.is_none()
+        && tc.wtime_ms.is_none()
+        && tc.btime_ms.is_none()
+        && tc.free_ms.is_none()
+        && tc.depth.is_none()
+        && tc.nodes.is_none()
+    {
+        tc.infinite = true;
     }
     tc
 }
 
-fn run_go_and_reply(board: &Board, tc: &TimeControl, out: &mut impl Write) {
-    let moves = generate_legal_moves(board);
-    if moves.is_empty() {
-        let _ = writeln!(out, "bestmove 0000");
-        let _ = out.flush();
-        return;
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_bank_clock_and_ponder() {
+        let tc = parse_go("ponder free 1000 bank 54321");
+        assert!(tc.ponder && !tc.infinite);
+        assert_eq!((tc.free_ms, tc.bank_ms), (Some(1000), Some(54321)));
     }
 
-    let ply = board.history.len();
-    if let Ok(book) = book().lock() {
-        if let Some(mv) = book.probe(board, ply) {
-            let _ = writeln!(out, "bestmove {}", mv.to_uci());
-            let _ = out.flush();
-            return;
-        }
+    #[test]
+    fn negative_clock_counts_as_zero() {
+        assert_eq!(parse_go("wtime -15 btime 20").wtime_ms, Some(0));
     }
 
-    let stm_white = board.stm == crate::color::Color::White;
-    let opts = engine_opts().lock().expect("engine opts").clone();
-    let stop = stop_flag();
-    let info_out = Arc::new(Mutex::new(InfoWriter { out: Vec::new() }));
-
-    let info_cb: Arc<Mutex<dyn FnMut(SearchInfo) + Send>> = {
-        let info_out = Arc::clone(&info_out);
-        Arc::new(Mutex::new(move |info: SearchInfo| {
-            if let Ok(mut w) = info_out.lock() {
-                w.emit(&info);
-            }
-        }))
-    };
-
-    let mut state = search_state();
-    ensure_hash_size(&mut state, opts.hash_mb);
-    let result = run_search(board, tc, stm_white, &mut state, &opts, stop, Some(info_cb));
-    restore_search_state(state);
-
-    if let Ok(w) = info_out.lock() {
-        for line in &w.out {
-            let _ = writeln!(out, "{line}");
-        }
-    }
-
-    if let Some(mv) = result.best_move {
-        let _ = writeln!(out, "bestmove {}", mv.to_uci());
-    } else {
-        let mut rng = rand::thread_rng();
-        let choice = moves.choose(&mut rng).copied();
-        if let Some(mv) = choice {
-            let _ = writeln!(out, "bestmove {}", mv.to_uci());
-        } else {
-            let _ = writeln!(out, "bestmove 0000");
-        }
-    }
-    let _ = out.flush();
-}
-
-struct InfoWriter {
-    out: Vec<String>,
-}
-
-impl InfoWriter {
-    fn emit(&mut self, info: &SearchInfo) {
-        let nps = info
-            .nodes
-            .saturating_mul(1000)
-            .checked_div(info.time_ms.max(1))
-            .unwrap_or(0);
-        self.out.push(format!(
-            "info depth {} {} nodes {} nps {} time {}",
-            info.depth,
-            crate::search::format_uci_score(info.score),
-            info.nodes,
-            nps,
-            info.time_ms
-        ));
-    }
-}
-
-#[allow(dead_code)]
-fn run_go(board: &Board, tc: &TimeControl) -> SearchResult {
-    stop_flag().store(false, Ordering::Relaxed);
-    let mut buf = Vec::new();
-    run_go_and_reply(board, tc, &mut buf);
-    SearchResult {
-        best_move: None,
-        score: 0,
-        nodes: 0,
-        depth: 0,
+    #[test]
+    fn position_with_moves_tracks_game_ply() {
+        let b = parse_position(&format!("fen {STARTPOS_FEN} moves e2e4 e7e5 g1f3")).unwrap();
+        assert_eq!(b.game_ply(), 3);
+        assert!(parse_position("startpos moves e2e5").is_err());
     }
 }

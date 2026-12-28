@@ -1,0 +1,69 @@
+# Engine rebuild (December 2026)
+
+Match results are in `match_results_2026-12.md`.
+
+## What was wrong before
+
+| Finding | Evidence |
+|---------|----------|
+| Static exchange evaluation was broken: a rook taking a free pawn scored −400 | ten hand-computed cases in `see.rs` |
+| First move cost about 500 ms extra | attack tables were built on first use |
+| Opening book played the first legal move after leaving its line | `book.rs`, now a lookup by position |
+| Depth 7–10 in a second | pseudo-legal generation, full re-evaluation, no effective reductions |
+
+## Search (`engine/src/search.rs`)
+
+Principal variation search with aspiration windows. Whole-node pruning: reverse
+futility, razoring, null move, ProbCut. Per move: late-move pruning, futility,
+history and exchange pruning, logarithmic late-move reductions, singular
+extensions with multicut. Move ordering uses quiet history split by whether the
+from and to squares are attacked, continuation history (1, 2 and 4 plies back)
+and capture history. The static evaluation is corrected by what earlier searches
+found for the same pawn structure, the same pieces per side and the last move.
+
+These are published, widely used methods. The code and constants are original;
+constants live in `tune.rs` and were set by our own matches.
+
+## Evaluation (`engine/src/nnue.rs`)
+
+768 piece-square inputs per side, mirrored by king file, with separate weights for
+four king zones → 256 → 8 outputs chosen by piece count. Weights started from
+random numbers. Training data:
+
+1. public positions with Stockfish evaluations (the same set as the earlier v3
+   network), quiet ones only;
+2. labzero's own self-play at 4,000 nodes per move, labelled with its own scores
+   and the game results.
+
+The second source mattered most: see `match_results_2026-12.md`.
+
+Two lessons. A 512-wide network had lower error on held-out *analysis* positions
+and still lost to the 256-wide one, so error on that set does not predict
+strength. And rounding to integers cost about 8 centipawns per evaluation, so
+the last 30% of training now runs with rounded weights.
+
+## Clock
+
+Sudden death, increment and moves-to-go all go through `time.rs`. A `movetime`
+sent together with clocks, as the Lichess bot does, is a cap, not a target. Extra
+time goes to moves where the best move keeps changing, takes few of the nodes or
+loses score. `go free F bank B` handles events with a fixed allowance per move
+plus a reserve for the game.
+
+## Tools
+
+| Tool | Use |
+|------|-----|
+| `tools/src/bin/matchrun.rs` | matches on a clock or at fixed nodes, paired statistics, SPRT, SPSA |
+| `tools/src/bin/datagen.rs` | self-play training data |
+| `tools/src/bin/prep.rs` | convert evaluated positions |
+| `tools/src/bin/bookgen.rs` | opening book from our own searches |
+| `scripts/nnue-train.py` | network trainer (`.venv-host-test`) |
+
+## Removed
+
+Removed from the engine, so these older scripts no longer apply:
+`LABZERO_NNUE*` and `LABZERO_ROOT_POLICY` environment variables and the
+`labzero selfplay` command (`host-sprint-*.sh`, `host-nnue-*.py`,
+`host-kill-sprint.sh`, parts of `host-nps-bench.sh`). `NnueFile` and
+`tools/src/bin/datagen.rs` replace them.

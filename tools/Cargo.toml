@@ -1,0 +1,10 @@
+[package]
+name = "labzero-tools"
+version = "0.1.0"
+edition = "2021"
+description = "Host-only match running and training-data tools for labzero"
+license = "MIT"
+publish = false
+
+[dependencies]
+labzero = { path = "../engine" }

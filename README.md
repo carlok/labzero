@@ -85,7 +85,9 @@ Use `RECORD=1` on gauntlet runs to auto-update `docs/strength/superhuman-band.md
 
 | Path | Purpose |
 |------|---------|
-| `engine/` | Original UCI chess engine (Rust) |
+| `engine/` | Original UCI chess engine (Rust), with its own neural network evaluation ([notes](docs/engine_notes.md)) |
+| `tools/` | Match runner, tuner, self-play data and opening-book tools |
+| `deploy/lichess/` | Lichess bot as a service on a Linux VM |
 | `verifier/` | Independent Python/Rust validation tools |
 | `lichess_bot/` | Minimal Lichess bridge stub (dev/CI dry-run); live play uses [lichess-bot](https://github.com/lichess-bot-devs/lichess-bot) |
 | `tournaments/` | Fastchess smoke and gauntlet scripts |

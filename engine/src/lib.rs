@@ -13,11 +13,11 @@ pub mod perft;
 pub mod piece;
 pub mod search;
 pub mod see;
-pub mod selfplay;
 pub mod smp;
 pub mod square;
 pub mod time;
 pub mod tt;
+pub mod tune;
 pub mod uci;
 pub mod zobrist;
 
