@@ -79,6 +79,9 @@ oracle_report_dir = "docs/oracle"
 # Window is own blitz rating + deltas (e.g. 1944 with -100..+250 → 1844–2194).
 min_blitz_games = 20
 allow_provisional = false
+# Casual games leave the Lichess rating as it is. With this file the bot keeps its
+# own estimate, updated after every casual game, and picks opponents around that.
+# strength_file = "lichess_bot/local/strength.json"
 target_rating_min_delta = -100
 target_rating_max_delta = 250
 # Optional Elo-derived expected-score guard for LabZero against the opponent.

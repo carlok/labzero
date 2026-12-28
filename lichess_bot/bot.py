@@ -202,6 +202,7 @@ class BotConfig:
     challenge_control_file: str
     avoid_bots_file: str
     opponent_cooldown_file: str
+    strength_file: str | None
     challenge_interval_sec: int
     heartbeat_sec: int
     log_level: str
@@ -300,6 +301,7 @@ class BotConfig:
             challenge_control_file=resolve_path(str(cfg.get("challenge_control_file", "lichess_bot/local/challenge-control.json"))),
             avoid_bots_file=resolve_path(str(cfg.get("avoid_bots_file", "lichess_bot/local/avoid-bots.json"))),
             opponent_cooldown_file=resolve_path(str(cfg.get("opponent_cooldown_file", "lichess_bot/local/opponent-cooldown.json"))),
+            strength_file=resolve_path(str(cfg["strength_file"])) if cfg.get("strength_file") else None,
             challenge_interval_sec=int(cfg.get("challenge_interval_sec", 90)),
             heartbeat_sec=int(cfg.get("heartbeat_sec", 25)),
             log_level=normalize_log_level(os.environ.get("LABZERO_BOT_LOG_LEVEL", cfg.get("log_level", "normal"))),
@@ -1729,6 +1731,7 @@ def finish_played_game(
     notify(cfg, notify_message_end(game_id, cfg, color, result, game_full, game_state, pgn_path))
     notify_radar_after_game(token, cfg)
     summary = game_summary(game_id, result, color, game_full, game_state)
+    update_strength(token, cfg, result, color, summary.opponent_rating)
     opponent_keys: set[str] = set()
     if game_full and color is not None:
         opponent_keys = user_keys(player_obj(game_full, "black" if color == chess.WHITE else "white"))
@@ -2263,6 +2266,43 @@ def elo_expected_score(own_rating: int, opponent_rating: int) -> float:
     return 1.0 / (1.0 + 10.0 ** ((opponent_rating - own_rating) / 400.0))
 
 
+def load_strength(path: str | None) -> tuple[float, int] | None:
+    """Our own rating estimate and the games behind it."""
+    if not path or not Path(path).exists():
+        return None
+    try:
+        data = json.loads(Path(path).read_text())
+        return float(data["rating"]), int(data["games"])
+    except Exception as exc:
+        log("CONTROL", f"ignoring unreadable {path}: {describe_error(exc)}", Color.GRAY)
+        return None
+
+
+def own_strength(token: str, cfg: BotConfig) -> int:
+    """The rating opponents are chosen by.
+
+    Lichess does not change a rating after casual games, so there we follow our
+    results ourselves. Rated games use the Lichess rating.
+    """
+    known = None if cfg.rated else load_strength(cfg.strength_file)
+    return round(known[0]) if known else own_blitz_rating(token, cfg)
+
+
+def update_strength(token: str, cfg: BotConfig, result: str, color: chess.Color | None, opponent_rating: int | None) -> None:
+    white_score = {"1-0": 1.0, "0-1": 0.0, "1/2-1/2": 0.5}.get(result)
+    if cfg.rated or not cfg.strength_file or color is None or opponent_rating is None or white_score is None:
+        return
+    rating, games = load_strength(cfg.strength_file) or (float(own_blitz_rating(token, cfg)), 0)
+    score = white_score if color == chess.WHITE else 1.0 - white_score
+    # Large steps until the estimate has settled.
+    step = 80 if games < 20 else 24
+    updated = rating + step * (score - elo_expected_score(round(rating), opponent_rating))
+    path = Path(cfg.strength_file)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"rating": round(updated, 1), "games": games + 1}) + "\n")
+    log("CONTROL", f"own strength estimate {rating:.0f} -> {updated:.0f} after {games + 1} game(s)", Color.GREEN)
+
+
 def expected_score_allowed(own_rating: int, opponent_rating: int, cfg: BotConfig) -> bool:
     expected = elo_expected_score(own_rating, opponent_rating)
     if cfg.target_expected_score_min is not None and expected < cfg.target_expected_score_min:
@@ -2460,7 +2500,7 @@ def challenge_loop(
                 log("IDLE", f"local bot-vs-bot quota exhausted for {quota.day} UTC; waiting", Color.GREEN)
                 time.sleep(cfg.challenge_interval_sec)
                 continue
-            rating = own_blitz_rating(token, cfg)
+            rating = own_strength(token, cfg)
             try:
                 candidates = choose_candidates(online_bots(token), account_id, rating, cfg, closest_superior=closest_superior)
                 attempts = 0

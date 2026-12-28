@@ -1,5 +1,5 @@
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import chess
@@ -1050,6 +1050,32 @@ def test_choose_candidates_filters_and_shuffles(monkeypatch, tmp_path):
     avoid_path.write_text(json.dumps(["good"]))
     avoid_cfg = make_config(tmp_path, target_rating_max_delta=100, avoid_bots_file=str(avoid_path))
     assert bot.choose_candidates(users, "self", 1500, avoid_cfg) == []
+
+
+def test_strength_follows_casual_results(tmp_path, monkeypatch):
+    monkeypatch.setattr(bot, "own_blitz_rating", lambda token, cfg: 2000)
+    path = tmp_path / "strength.json"
+    cfg = make_config(tmp_path, rated=False, strength_file=str(path))
+    assert bot.own_strength("t", cfg) == 2000
+    bot.update_strength("t", cfg, "*", chess.WHITE, 2000)
+    bot.update_strength("t", cfg, "1-0", chess.WHITE, None)
+    assert not path.exists()
+    bot.update_strength("t", cfg, "0-1", chess.BLACK, 2000)
+    assert bot.own_strength("t", cfg) == 2040
+    bot.update_strength("t", cfg, "0-1", chess.WHITE, 2040)
+    assert bot.own_strength("t", cfg) == 2000
+    path.write_text("broken")
+    assert bot.own_strength("t", cfg) == 2000
+
+
+def test_strength_ignored_for_rated_games(tmp_path, monkeypatch):
+    monkeypatch.setattr(bot, "own_blitz_rating", lambda token, cfg: 2000)
+    path = tmp_path / "strength.json"
+    path.write_text('{"rating": 2500, "games": 9}')
+    cfg = replace(make_config(tmp_path, strength_file=str(path)), rated=True)
+    bot.update_strength("t", cfg, "1-0", chess.WHITE, 2000)
+    assert bot.own_strength("t", cfg) == 2000
+    assert '"games": 9' in path.read_text()
 
 
 def test_elo_expected_score():
