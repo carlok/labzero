@@ -8,7 +8,7 @@ via `LABZERO_NNUE` / the `NnueFile` UCI option. Verify any exported net against
 the engine with `scripts/host-nnue-verify.sh` before trusting it.
 
 Originality: trains ONLY on labzero's own self-play games and own search labels;
-no external engine games or weights (docs/originality_policy.md).
+no external engine games or weights (docs/engine/originality_policy.md).
 
 Resumable: a checkpoint (model + optimizer + epoch) is written every epoch to
 `--ckpt`; rerunning with the same `--ckpt` resumes from the last completed

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Append a completed gauntlet .txt summary to docs/strength/superhuman-band.md
-# (and a one-liner to docs/lab_log.md).
+# (and a short note to data/lab_log.md, which Git ignores).
 #
 # Called automatically when host-gauntlet.sh finishes with RECORD=1.
 #
@@ -10,7 +10,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 LADDER="${ROOT}/docs/strength/superhuman-band.md"
-LAB_LOG="${ROOT}/docs/lab_log.md"
+LAB_LOG="${ROOT}/data/lab_log.md"
 STRENGTH_DIR="${ROOT}/docs/strength"
 
 if [[ "${1:-}" == "--latest" ]]; then
@@ -105,8 +105,9 @@ log_block = f"""
 - **Opponent:** {b_strength}, TC {tc}, {games} games
 - **Artifact:** `docs/strength/{artifact}`
 """
-if lab_log_path.exists():
-    lab_log_path.write_text(lab_log_path.read_text(encoding="utf-8") + log_block, encoding="utf-8")
+lab_log_path.parent.mkdir(parents=True, exist_ok=True)
+with lab_log_path.open("a", encoding="utf-8") as log:
+    log.write(log_block)
 
 print(f"recorded {artifact} -> {ladder_path.relative_to(root)}")
 print(f"  score {wld}  ({score_pct}%)  perf ~ {perf}")

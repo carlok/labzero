@@ -7,7 +7,7 @@
 #   ./scripts/host-ladder-gamma.sh --confirm 2000 2100  # 32-game confirm at listed Elo
 #
 # Artifacts: docs/strength/benchmark_<UTC>.txt + .pgn (same as host-benchmark.sh)
-# After run: fill docs/strength/ladder.md gamma table from the .txt summaries.
+# After run: fill docs/archive/2026-06/ladder.md gamma table from the .txt summaries.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -80,4 +80,4 @@ case "${1:-full}" in
 esac
 
 echo ""
-echo "Done. Update docs/strength/ladder.md from docs/strength/benchmark_*.txt files."
+echo "Done. Update docs/archive/2026-06/ladder.md from docs/strength/benchmark_*.txt files."

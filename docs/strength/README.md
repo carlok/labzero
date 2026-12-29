@@ -1,4 +1,11 @@
-# Host benchmark output (`./scripts/host-benchmark.sh`)
+# Raw files of the older strength tests
+
+Games and logs of matches against a weakened Stockfish, nearly all from June 2026.
+[superhuman-band.md](superhuman-band.md) and [elo_timeline.md](elo_timeline.md) are
+tables written by the scripts. The figures describe the engine before it was rebuilt:
+for today's strength see [../strength.md](../strength.md).
+
+## Output of `./scripts/host-benchmark.sh`
 
 Files appear **immediately** when a run starts and grow **after each game**:
 

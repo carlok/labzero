@@ -2,12 +2,13 @@
 
 ## Unreleased
 
-- **Engine rebuilt:** legal move generation, corrected exchange evaluation, new principal variation search with modern pruning and extensions, new clock handling for sudden death, increment and moves-to-go. Notes in `docs/engine_notes.md`, match results in `docs/match_results_2026-12.md`.
+- **Engine rebuilt:** legal move generation, corrected exchange evaluation, new principal variation search with modern pruning and extensions, new clock handling for sudden death, increment and moves-to-go. Notes in `docs/engine/engine_notes.md`, match results in `docs/results/match_results_2026-12.md`.
 - **Evaluation:** a neural network is built into the binary (`engine/nets/default.lzc`). It was trained from random weights on public Stockfish-evaluated positions and about 100M positions of our own self-play. `NnueFile=none` switches to the classical evaluation.
 - **Speed:** all threads keep what they learned between moves, and on Linux the hash table uses 2 MB memory pages if enough are set aside (`deploy/lichess/README.md`).
 - **UCI:** `Ponder`, `ponderhit`, `MoveOverhead`, `OwnBook`/`BookFile`, `NnueFile`. A `movetime` sent with clocks is a cap.
-- **Release checks:** every version is matched against the previous one and compared with it on the bot's real games (`scripts/compare-on-games.py`, `docs/release_checks.md`).
+- **Release checks:** every version is matched against the previous one and compared with it on the bot's real games (`scripts/compare-on-games.py`, `docs/results/release_checks.md`).
 - **Tooling:** `tools/` has a match runner (SPRT, SPSA), self-play data generation and a book builder; `scripts/nnue-train.py` trains the network.
+- **Documentation:** new [index](docs/README.md), new page on [strength](docs/strength.md), the bot's guide in three parts, June's documents moved to `docs/archive/2026-06/`.
 - **Lichess:** `deploy/lichess/` runs the bot as a service on a Linux VM.
 - **Removed:** `labzero selfplay` and the `LABZERO_NNUE*`, `LABZERO_POLICY*` and `LABZERO_ROOT_POLICY` variables. The host sprint, NNUE and policy scripts that use them no longer apply.
 - **Build:** default release profile now uses thin LTO, one codegen unit, and panic abort at the workspace root.
@@ -42,7 +43,7 @@
 - **Search:** magic bitboards + precomputed leaper tables; O(1) mailbox `piece_at`; clone-once legality in movegen (~3.6× perft 6, ~1.4× depth-12 search vs pre-sprint)
 - **Eval:** runtime tunable params via `LABZERO_EVAL_PARAMS` (`engine/src/params.rs`); default weights unchanged
 - **NNUE:** original two-perspective net (`engine/src/nnue.rs`), off by default; `LABZERO_NNUE` / `NnueFile`; host train/verify scripts
-- **Tooling:** resumable `host-gauntlet`, `host-spsa`, self-play CLI, sprint wrappers (`host-sprint-*`), `host-kill-sprint`, `host-record-gauntlet`; operator guide `docs/operator/superhuman-band-sprint.md`
+- **Tooling:** resumable `host-gauntlet`, `host-spsa`, self-play CLI, sprint wrappers (`host-sprint-*`), `host-kill-sprint`, `host-record-gauntlet`; operator guide `docs/archive/2026-06/superhuman-band-sprint.md`
 - **Measurement:** 3+2 **T=4** vs SF@2500 **32g → 18–7–7 (67.2%, perf ≈2624)** (`baseline_sf2500`); 0 illegal/errors
 - **Tuning:** SPSA s2 (500 iters) **rollback** — same protocol with `spsa_s2.best.params` **11–10–11 (51.6%)** vs baseline (`gate_sf2500_32g`)
 - **Headline:** README/ladder **≈2600** on limited-Stockfish benchmarks (was ≈2400)
@@ -81,7 +82,7 @@
 - **Phase D — search stability:** tactical regression suite (`verifier/positions/tactical.epd`, fixed-depth tests); TT `complete` flag; score cutoffs for `go depth` only (movetime ordering-only); LMR table softened (`move_idx/10`); aspiration from depth 5
 - **Phase D — time/UCI:** `ucinewgame` resets stop flag; UCI protocol matrix in docs; `host-benchmark.sh` wtime via `white_clock`/`black_clock`
 - **Phase D — eval:** tune pawn structure / isolated pawn / rook-on-open-file weights
-- **Measurement:** anchor (1+0): SF@2000 **37.5%** (32-game confirm, ≈1911 perf); blitz (3+2 @ SF2000): **48.4%** (32-game confirm) — see `docs/strength/ladder.md`
+- **Measurement:** anchor (1+0): SF@2000 **37.5%** (32-game confirm, ≈1911 perf); blitz (3+2 @ SF2000): **48.4%** (32-game confirm) — see `docs/archive/2026-06/ladder.md`
 
 ## 0.4.0 — 2026-06-20
 
@@ -97,7 +98,7 @@
 
 - **Search:** quiescence, transposition table, null-move pruning, LMR, killer/history ordering, SEE
 - **Eval:** tapered mg/eg PSTs, pawn structure, bishop pair, rook files, king safety, mobility
-- Strength ladder re-measured vs Stockfish limited-Elo (see `docs/strength/ladder.md`)
+- Strength ladder re-measured vs Stockfish limited-Elo (see `docs/archive/2026-06/ladder.md`)
 
 ## 0.2.0 — 2026-06-20
 

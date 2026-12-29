@@ -15,7 +15,7 @@ After about 100 rated games with the new version, its Lichess result is added.
 Build both versions the same way (`cargo build --release -p labzero`, the old one
 from its tag or commit in a separate worktree) and keep the machine otherwise
 idle. First the usual tests: `cargo test --release --workspace`, and the Python
-tests in the container (`./scripts/podman/ci`).
+tests in the container ([how](../guides/building_and_testing.md)).
 
 ### 1. Laboratory
 
@@ -77,7 +77,7 @@ Old version: the same engine with the previous 256-wide network (commit 4dd5bdd)
 
 - **Laboratory:** +116 Elo [+101, +132], 66.1% of 1,000 games. Passed. Played with
   the settings above and a different set of openings. More matches are in
-  `match_results_2026-12.md`.
+  [match_results_2026-12.md](match_results_2026-12.md).
 - **Laboratory, longer thinking:** +131 Elo [+105, +158], 131 wins, 146 draws and 23
   losses in 300 games at one million nodes per move (880,000 for the new version,
   which is slower).

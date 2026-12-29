@@ -1,0 +1,73 @@
+# Building and testing
+
+There are two builds. The native one is for playing and for measuring strength. The
+one in a Podman container is for checks that give the same result on every computer.
+
+## Native build
+
+Installs Rust with rustup if needed:
+
+```bash
+./scripts/build-host-engine.sh
+```
+
+The program is `target/release/labzero`. For the fastest build, which runs only on
+computers like yours:
+
+```bash
+RUSTFLAGS="-C target-cpu=native" cargo build --release -p labzero
+```
+
+Tests and style checks of the engine and the tools:
+
+```bash
+cargo test --release --workspace
+cargo clippy --release --workspace --all-targets -- -D warnings
+cargo fmt --all -- --check
+```
+
+## In the container
+
+Needs [Podman](https://podman.io/). On macOS, start its virtual machine first
+(`podman machine init && podman machine start`).
+
+| Command | Purpose |
+|---------|---------|
+| `./scripts/podman/build-image` | build the image, once |
+| `./scripts/podman/ci` | the checks that also run on GitHub: style, engine tests, move counts, a few games |
+| `./scripts/podman/run python3 -m pytest -q --no-cov lichess_bot/tests` | tests of the Lichess bot |
+| `./scripts/podman/verify-deep` | move counts to depth 6, 200 random games, comparison with two Rust libraries |
+| `./scripts/podman/gauntlet --smoke` | short tournament |
+| `./scripts/podman/gauntlet` | long tournament |
+| `./scripts/podman/bot --dry-run` | the Lichess bot without Lichess |
+| `./scripts/podman/shell` | a shell in the container |
+
+The image is `labzero-dev`, defined in
+[containers/Containerfile.dev](../../containers/Containerfile.dev): Rust stable, Python
+with the packages in `verifier/python/requirements.txt`, Stockfish from Debian (only as
+an opponent and judge) and Fastchess. The engine built there is
+`.cargo-target/release/labzero`. It is a Linux program and does not run on macOS.
+`ci` and `release` keep a log in `data/lab_log.md`, which Git ignores.
+
+## Measuring strength
+
+A change is judged by a match between the old and the new engine:
+
+```bash
+cargo run --release -p labzero-tools --bin matchrun -- --a NEW --b OLD \
+  --openings tools/release_openings.epd --games 1000 --conc 8 --bank 1500 --inc 15
+```
+
+New versions go through the [release checks](../results/release_checks.md). How the
+published figures are measured is explained under [strength](../strength.md).
+
+`./scripts/host-gauntlet.sh` and `./scripts/host-benchmark.sh` are the older scripts
+for matches against a weakened Stockfish; see
+[docs/strength/README.md](../strength/README.md).
+
+## Publishing a version
+
+1. Run the release checks and record them.
+2. Set the version in `engine/Cargo.toml` and add it to `CHANGELOG.md`.
+3. Push a tag such as `v0.8.0`. GitHub then builds the programs and publishes them
+   ([release.yml](../../.github/workflows/release.yml)).

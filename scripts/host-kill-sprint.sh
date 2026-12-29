@@ -2,7 +2,7 @@
 # Stop all superhuman-band sprint jobs (self-play, gauntlet, SPSA, NNUE, benchmark)
 # and any orphaned labzero / Stockfish UCI children.
 #
-# Safe to run anytime: every job checkpoints (see docs/operator/superhuman-band-sprint.md).
+# Safe to run anytime: every job checkpoints (see docs/archive/2026-06/superhuman-band-sprint.md).
 # Does NOT kill host-sprint-* wrappers (orchestrators call this, then start work).
 #
 #   ./scripts/host-kill-sprint.sh          # kill + verify

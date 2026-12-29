@@ -4,7 +4,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${SCRIPT_DIR}/common.sh"
 
 VERSION="${1:-$(grep '^version' "${REPO_ROOT}/engine/Cargo.toml" | head -1 | cut -d'"' -f2)}"
-LOG="${REPO_ROOT}/docs/lab_log.md"
+LOG="${REPO_ROOT}/data/lab_log.md"
+mkdir -p "$(dirname "${LOG}")"
 
 "${SCRIPT_DIR}/build-engine"
 ENGINE="/workspace/.cargo-target/release/labzero"

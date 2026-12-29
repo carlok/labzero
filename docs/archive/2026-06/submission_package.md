@@ -12,7 +12,7 @@
 
 ## Originality statement
 
-The chess-playing core in `engine/` is written for this project. It does not copy or derive from Stockfish, Leela Chess Zero, or other engine source code. See [originality_policy.md](originality_policy.md).
+The chess-playing core in `engine/` is written for this project. It does not copy or derive from Stockfish, Leela Chess Zero, or other engine source code. See [../../engine/originality_policy.md](../../engine/originality_policy.md).
 
 Independent verification uses `python-chess`, `cozy-chess`, and `shakmaty` in `verifier/` only — never inside the engine core.
 
@@ -53,7 +53,7 @@ Path (macOS GUI / lichess-bot): target/release/labzero
 
 - **Engine name:** labzero
 - **Version:** 0.2.0
-- **UCI compliant:** yes — see [uci_supported.md](uci_supported.md)
+- **UCI compliant:** yes — see [../../engine/uci_supported.md](../../engine/uci_supported.md)
 - **Bot account URL:** _(pending — set after live bot games; e.g. `https://lichess.org/@/YourBotName`)_
 - **Contact / maintainer:** [@carlok](https://github.com/carlok) — https://github.com/carlok/labzero
 

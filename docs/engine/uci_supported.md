@@ -7,7 +7,7 @@ Engine name: `labzero`
 | Command | Supported |
 |---------|-----------|
 | `uci` | yes — responds with `id`, options, `uciok` |
-| `id version` | yes — semver from Cargo.toml (e.g. `0.4.0`) |
+| `id version` | yes — semver from Cargo.toml (e.g. `0.8.0`) |
 | `isready` | yes — responds with `readyok` |
 | `ucinewgame` | yes — clears transposition table |
 | `position startpos` | yes |
@@ -32,7 +32,7 @@ Runs perft from optional FEN (default start position).
 | Option | Type | Default | Notes |
 |--------|------|---------|-------|
 | `Hash` | spin (MB) | 64 | Transposition table size (1–4096) |
-| `Threads` | spin | 1 | Lazy SMP workers (1–64); strength tests use **1** |
+| `Threads` | spin | 1 | Search threads (1–64) |
 | `Ponder` | check | false | Accepted for GUIs; pondering is driven by `go ponder` |
 | `OwnBook` | check | false | Enable opening book |
 | `BookFile` | string | — | UCI move lines from the start position; `!` marks an opponent's move |
@@ -48,7 +48,7 @@ constants in `engine/src/tune.rs`; they can be set by name either way.
 
 Search emits `info depth seldepth score nodes nps time pv` after each completed iterative-deepening iteration.
 
-## Protocol matrix (Phase D2)
+## Protocol matrix
 
 | `go` mode | Example | Expected |
 |-----------|---------|----------|
@@ -59,12 +59,6 @@ Search emits `info depth seldepth score nodes nps time pv` after each completed 
 | infinite | `go infinite` | runs until `stop`; covered by raw async UCI tester |
 | stop | `stop` during search | `bestmove` within ~1s in raw async tester |
 | ucinewgame | after `stop` | clears TT, resets stop flag |
-| Threads>1 | `setoption name Threads value 4` | Lazy SMP, shared TT |
+| Threads>1 | `setoption name Threads value 4` | several threads, shared hash table |
 
 Smoke: `./scripts/podman/verify-smoke` + gauntlet smoke after search/time changes.
-
-## Strength measurement
-
-Anchor ladder (comparable to beta): `THREADS=1 TC_MODE=movetime TC_SEC=1`.
-
-Spot blitz: `TC_MODE=wtime TC_SEC=3 TC_INC=2`. Spot rapid: `TC_SEC=10 THREADS=4`.

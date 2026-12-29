@@ -1,6 +1,6 @@
 # Engine rebuild (December 2026)
 
-Match results are in `match_results_2026-12.md`.
+Match results are in [match_results_2026-12.md](../results/match_results_2026-12.md).
 
 ## What was wrong before
 
@@ -45,7 +45,8 @@ Weights started from random numbers. Training data, about 110 million positions:
 2. labzero's own self-play at 4,000 nodes per move, labelled with its own scores
    and the game results.
 
-The second source mattered most: see `match_results_2026-12.md`.
+The second source mattered most: see the
+[match results](../results/match_results_2026-12.md).
 
 Two lessons. Width needs data: trained on analysis positions alone, a 512-wide
 network had lower error on held-out ones and still lost to a 256-wide one; with

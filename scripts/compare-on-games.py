@@ -6,7 +6,7 @@ moves and forced moves are left out). Stockfish then scores those moves and the
 one played in the game. Losses are expected game points: 1.00 is a win thrown
 into a loss.
 
-Part of the release checks in docs/release_checks.md. Stockfish is only the
+Part of the release checks in docs/results/release_checks.md. Stockfish is only the
 judge here; nothing from it goes into the engine.
 
     scripts/compare-on-games.py --old OLD_BINARY --new NEW_BINARY

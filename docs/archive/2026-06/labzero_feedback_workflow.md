@@ -19,14 +19,14 @@ is not part of the original core claim.
 Render the Graphviz source:
 
 ```bash
-dot -Tpng docs/oracle/labzero_feedback_workflow.dot \
+dot -Tpng docs/archive/2026-06/labzero_feedback_workflow.dot \
   -o docs/oracle/labzero_feedback_workflow.png
 ```
 
 Or inspect the source directly:
 
 ```bash
-open docs/oracle/labzero_feedback_workflow.dot
+open docs/archive/2026-06/labzero_feedback_workflow.dot
 ```
 
 ## Live Play Loop

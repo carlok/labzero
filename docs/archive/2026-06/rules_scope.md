@@ -31,4 +31,4 @@ Full cross-check at depths 1–6 on startpos, kiwipete, and all EPD fixtures in 
 
 - Weak search (~beginner strength); not tuned for Elo
 - No ponder, no multi-PV, no syzygy
-- Human-play GUI QA requires manual games (see `docs/human_play_checklist.md`)
+- Human-play GUI QA requires manual games (see `docs/archive/2026-06/human_play_checklist.md`)

@@ -1,12 +1,9 @@
-# Oracle Reports
+# Oracle reports
 
-Compact oracle summaries can be tracked here when they are useful for review.
-Generated JSONL labels, checkpoints, and large run outputs belong under
-`data/oracle/`, which is ignored.
+The Lichess bot writes its reports here when it runs with `--oracle-after-block`:
+Stockfish's judgement of some of the moves just played. See
+[daily operation](../guides/bot_operation.md#looking-for-mistakes-after-a-block-of-games).
+Labels and other large files go to `data/oracle/`, which Git ignores.
 
-The oracle pipeline uses Stockfish only as an external teacher for tooling and
-diagnostics. These labels and models are not part of LabZero's original engine
-core claim unless that policy is explicitly revisited.
-
-See `labzero_feedback_workflow.md` and `labzero_feedback_workflow.dot` for the
-full play -> label -> train -> patch -> gate workflow.
+Stockfish is only a judge here; none of its code or weights are in the engine. The June
+2026 reports and workflow are in the [archive](../archive/2026-06/README.md).

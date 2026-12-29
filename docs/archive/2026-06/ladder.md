@@ -129,7 +129,7 @@ for ELO in 2000 2100; do
 done
 ```
 
-**How to record:** copy W–L–D and `labzero %` from each `benchmark_*.txt` footer into the table above; use basename without extension as Artifacts id. Update ablation row in `docs/paper_alpha.md` when Phase C confirm rows exist.
+**How to record:** copy W–L–D and `labzero %` from each `benchmark_*.txt` footer into the table above; use basename without extension as Artifacts id. Update ablation row in `docs/archive/2026-06/paper_alpha.md` when Phase C confirm rows exist.
 
 ### Spot checks (other time controls — not anchor)
 

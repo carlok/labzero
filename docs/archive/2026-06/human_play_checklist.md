@@ -6,7 +6,7 @@ Complete before public candidate sign-off. Record results in [lab_log.md](lab_lo
 
 - [x] Host GUI binary built: `./scripts/build-host-engine.sh` → `target/release/labzero`
 - [x] UCI GUI installed (Banksia / Cute Chess / other) — operator
-- [x] Engine path configured per [user_manual.md](user_manual.md) — use **host** binary, not `.cargo-target/`
+- [x] Engine path configured per [../../guides/user_manual.md](../../guides/user_manual.md) — use **host** binary, not `.cargo-target/`
 
 ## Test games (minimum 10)
 

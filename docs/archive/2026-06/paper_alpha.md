@@ -25,7 +25,7 @@ Modern top engines (Stockfish, Leela Chess Zero, and derivatives) dominate compu
 
 ### 1.1 Originality constraint
 
-The engine core (`engine/`) must not copy or closely imitate source from Stockfish, Leela, Ethereal, or similar projects. Allowed: public rule specs (FEN, UCI, perft tables), general algorithms (negamax, bitboards, PSTs written for this project), and **Stockfish as a binary opponent only**. See [originality_policy.md](originality_policy.md).
+The engine core (`engine/`) must not copy or closely imitate source from Stockfish, Leela, Ethereal, or similar projects. Allowed: public rule specs (FEN, UCI, perft tables), general algorithms (negamax, bitboards, PSTs written for this project), and **Stockfish as a binary opponent only**. See [../../engine/originality_policy.md](../../engine/originality_policy.md).
 
 ---
 
@@ -73,7 +73,7 @@ where $\sigma = +1$ for white pieces and $-1$ for black. King uses a single midd
 
 ## 3. Verification methodology
 
-All automated gates run in **Podman** for reproducibility ([reproducibility.md](reproducibility.md)).
+All automated gates run in **Podman** for reproducibility ([../../guides/building_and_testing.md](../../guides/building_and_testing.md)).
 
 | Gate | Command | Alpha result |
 |------|---------|--------------|
@@ -97,7 +97,7 @@ Script: `./scripts/host-benchmark.sh`
 - **Opponent:** Stockfish 18 binary, `UCI_LimitStrength=true`, `UCI_Elo = E_{\text{SF}}`, `Skill Level = 0`
 - **Time control:** 1+0 bullet (~1 s/move per side via engine time budget)
 - **Sample:** $N = 32$ games, colors alternate
-- **Artifacts:** incremental `.txt` log + `.pgn` per run ([strength/](strength/))
+- **Artifacts:** incremental `.txt` log + `.pgn` per run ([../../strength/](../../strength/))
 
 ### 4.2 Performance Elo (heuristic)
 
@@ -139,7 +139,7 @@ Reference context: [CCRL 40/15](https://computerchess.org.uk/4040/index.html) li
 
 **Interpretation:** Beta adds qsearch, TT ordering, null move, LMR, SEE, and tapered eval. Vs SF@2000, score roughly **doubled** (17% → 34%); vs SF@1800 ≈ **50%** → performance Elo ≈ **1800–1900** on this protocol. Gauntlet: 0 illegal.
 
-Detailed logs: [strength/ladder.md](strength/ladder.md).
+Detailed logs: [ladder.md](ladder.md).
 
 ---
 
@@ -312,7 +312,7 @@ Implemented in v0.4.0 (original code only):
 | C4 | Check evasions in qsearch, optional `OwnBook`/`BookFile` |
 | C6 | Lazy SMP (`Threads` 1–8, shared TT) |
 
-**Measurement:** anchor ladder `TC_SEC=1 THREADS=1`; spot blitz `TC_MODE=wtime 3+2`; spot rapid `TC_SEC=10 THREADS=4`. See [strength/ladder.md](strength/ladder.md).
+**Measurement:** anchor ladder `TC_SEC=1 THREADS=1`; spot blitz `TC_MODE=wtime 3+2`; spot rapid `TC_SEC=10 THREADS=4`. See [ladder.md](ladder.md).
 
 ### Phase D — Strengthening (v0.5.0)
 
@@ -352,7 +352,7 @@ Implemented in v0.4.0 (original code only):
 - CCRL 40/15 rating list: https://computerchess.org.uk/4040/index.html
 - UCI specification: https://www.chessprogramming.org/UCI
 - Perft results: https://www.chessprogramming.org/Perft_Results
-- Project docs: [architecture.md](architecture.md), [submission_package.md](submission_package.md), [strength/ladder.md](strength/ladder.md)
+- Project docs: [../../engine/architecture.md](../../engine/architecture.md), [submission_package.md](submission_package.md), [ladder.md](ladder.md)
 
 ---
 

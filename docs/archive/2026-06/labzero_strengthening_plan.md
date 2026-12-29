@@ -26,7 +26,7 @@ The current search already includes iterative deepening, alpha-beta, quiescence 
 
 The current evaluation already includes material, tapered piece-square tables, bishop pair, pawn-structure terms, rook file bonuses, king-safety terms, **passed-pawn bonuses**, and **piece mobility**. The current UCI path supports `Hash`, `Threads`, `OwnBook`, `go depth`, `go movetime`, and clock-style `wtime/btime/winc/binc` input.
 
-**Package v0.6.0** (magic bitboards + mailbox on `main`). ~~Headline strength **≈2600**~~ **Withdrawn in v0.6.2 retag** — legacy rows used freshclock synthetic gauntlet, not real wtime. See `docs/strength/ladder.md`.
+**Package v0.6.0** (magic bitboards + mailbox on `main`). ~~Headline strength **≈2600**~~ **Withdrawn in v0.6.2 retag** — legacy rows used freshclock synthetic gauntlet, not real wtime. See `docs/archive/2026-06/ladder.md`.
 
 **Next step:** NNUE bet — self-play + `host-nnue-train.py`, gate vs SF@2600 (`host-sprint-nnue.sh` / `host-sprint-gate.sh`).
 
@@ -34,13 +34,13 @@ The current evaluation already includes material, tapered piece-square tables, b
 
 Goal: establish a clean baseline before changing strength code.
 
-- Build the current host engine and run the gamma ladder rows already listed in `docs/strength/ladder.md`.
+- Build the current host engine and run the gamma ladder rows already listed in `docs/archive/2026-06/ladder.md`.
 - Use the anchor protocol unless intentionally testing a separate scenario: `TC_MODE=movetime TC_SEC=1 THREADS=1`.
 - Record W-L-D, score percentage, illegal count, error count, and artifact basenames for every run.
 - Confirm at least one informative 32-game row near the 50% score point before making a public strength claim.
 - Roll back no code in this phase; instead, update the benchmark plan if the data shows the ladder is too low, too high, or too noisy.
 
-Likely files touched: `docs/strength/ladder.md`, `docs/lab_log.md`, benchmark artifacts under `docs/strength/`.
+Likely files touched: `docs/archive/2026-06/ladder.md`, `docs/archive/2026-06/lab_log.md`, benchmark artifacts under `docs/strength/`.
 
 Falsifiable check: a reader can rerun the documented commands and find matching artifact names and summarized rows.
 
@@ -93,13 +93,13 @@ Rollback condition: revert any eval term that is hard to explain, slows search e
 
 Goal: make strength claims easy to audit and hard to overstate.
 
-- Keep `docs/strength/ladder.md` as the main strength ledger.
+- Keep `docs/archive/2026-06/ladder.md` as the main strength ledger.
 - Record alpha, beta, and gamma rows separately. Do not merge hypotheses with confirmed results.
 - For every row, include opponent setting, game count, time control, threads, W-L-D, score percentage, approximate performance only when appropriate, and artifact basename.
 - Add a short caveat near every table: Stockfish limited-Elo is a project-relative benchmark, not Lichess, CCRL, FIDE, or universal Elo.
 - Prefer broader opponent coverage after the gamma ladder is confirmed: add a few weak open-source engines as separate comparison rows rather than replacing the Stockfish ladder.
 
-Likely files touched: `docs/strength/ladder.md`, `docs/paper/labzero_lichess_blog_draft.md` only if public wording needs adjustment, benchmark scripts only if reporting gaps require script changes.
+Likely files touched: `docs/archive/2026-06/ladder.md`, `docs/archive/2026-06/labzero_lichess_blog_draft.md` only if public wording needs adjustment, benchmark scripts only if reporting gaps require script changes.
 
 Falsifiable check: every public claim points to a specific artifact or is explicitly marked pending.
 

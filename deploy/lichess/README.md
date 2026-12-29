@@ -1,5 +1,9 @@
 # Running the Lichess bot on a Linux VM
 
+The account, the token and the settings are explained in the
+[setup guide](../../docs/guides/bot_setup.md) and the
+[settings](../../docs/guides/bot_settings.md).
+
 Needs a Lichess account that is already a BOT account, outbound HTTPS, Python
 3.11+, and Rust to build the engine. No inbound port has to be opened.
 
@@ -62,6 +66,6 @@ Notes:
 - Run the account in one place only. Two copies with the same token answer the
   same challenges and play the same games.
 - `systemctl stop` abandons a running game. Pause through the challenge control
-  file first (`lichess_bot/README.md`) and stop when the game is over.
+  file first ([how](../../docs/guides/bot_operation.md#stopping-after-the-current-game)) and stop when the game is over.
 - Change `--unrated` to `--rated` in the unit when casual games look right.
 - To update: `git pull`, rebuild, copy the binary, restart the service.

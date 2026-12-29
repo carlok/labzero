@@ -4,7 +4,7 @@ How to run the `codex/superhuman-band` pipeline yourself: measure Elo, tune eval
 
 **Branch:** `codex/superhuman-band` (not merged to `main` yet).
 
-**North star:** engine-vs-engine at **3+2** against limited Stockfish and handicapped PlentyChess/Reckless. Claim only the bracket you actually pass (32-game anchors, 16-game probes). See `docs/strength/ladder.md` for the perf formula.
+**North star:** engine-vs-engine at **3+2** against limited Stockfish and handicapped PlentyChess/Reckless. Claim only the bracket you actually pass (32-game anchors, 16-game probes). See `docs/archive/2026-06/ladder.md` for the perf formula.
 
 ---
 
@@ -75,7 +75,7 @@ tail -f docs/strength/baseline_sf2500.txt          # when RUN_ID=baseline_sf2500
 tail -f docs/strength/gauntlet_stockfish_elo2500_3+2_32g.txt
 ```
 
-**Auto-record perf Elo** (appends row to `docs/strength/superhuman-band.md` + `docs/lab_log.md`):
+**Auto-record perf Elo** (appends row to `docs/strength/superhuman-band.md` + `docs/archive/2026-06/lab_log.md`):
 
 ```bash
 RECORD=1 GAMES=32 SF_ELO=2500 TC_SEC=3 TC_INC=2 A_THREADS=4 ./scripts/host-gauntlet.sh

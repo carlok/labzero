@@ -21,10 +21,10 @@ The core ranking is right:
 
 Key artifacts:
 
-- [`docs/strength/external_opinion_brief.md`](external_opinion_brief.md) — protocol context, do-not-do list
-- [`verifier/positions/tactical_losses.epd`](../../verifier/positions/tactical_losses.epd) — real-loss FEN pack
-- [`lichess_bot/bot.py`](../../lichess_bot/bot.py) — Lichess bridge
-- [`engine/src/search.rs`](../../engine/src/search.rs) — search, qsearch, root policy
+- [`docs/archive/2026-06/external_opinion_brief.md`](external_opinion_brief.md) — protocol context, do-not-do list
+- [`verifier/positions/tactical_losses.epd`](../../../verifier/positions/tactical_losses.epd) — real-loss FEN pack
+- [`lichess_bot/bot.py`](../../../lichess_bot/bot.py) — Lichess bridge
+- [`engine/src/search.rs`](../../../engine/src/search.rs) — search, qsearch, root policy
 
 ---
 
@@ -32,7 +32,7 @@ Key artifacts:
 
 | Earlier draft | This plan |
 |---------------|-----------|
-| Rebuild/copy as a new feature task | **Tooling complete** — use [`scripts/build-host-and-bot-engine.sh`](../../scripts/build-host-and-bot-engine.sh) before every Lichess session |
+| Rebuild/copy as a new feature task | **Tooling complete** — use [`scripts/build-host-and-bot-engine.sh`](../../../scripts/build-host-and-bot-engine.sh) before every Lichess session |
 | Fix rep-shuffle (B) before or alongside tactical (A) | **Defer B** — raw recovered from v3; touch repetition policy again only if fresh PGNs show bad draws under raw |
 | Root quiet extensions as first tactical fix | **Prefer qsearch quiet-checks v1** — narrow: quiet checking moves only, shallow qsearch, capped; targets mate-threat blindness without broad root extensions |
 | Time management Tier 2 | **Second-order** — if the engine hangs queen/mate at depth 8, better clocks only give more time to blunder |
