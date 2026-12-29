@@ -81,8 +81,8 @@ section > p { max-width: 42rem; }
 .board { position: relative; aspect-ratio: 1; overflow: hidden; background: conic-gradient(var(--walnut) 25%, var(--maple) 0 50%, var(--walnut) 0 75%, var(--maple) 0) 0 0 / 25% 25%; }
 .board > * { position: absolute; left: 0; top: 0; width: 12.5%; height: 12.5%; transition: translate .25s ease-out; }
 .board i { background: rgb(77 190 230 / .6); transition: none; }
-.board svg, .side { stroke: #1b1d20; stroke-width: 1.5; stroke-linejoin: round; fill: #fbfaf8; }
-.board svg.black, .side.black { fill: #24272b; stroke: #0c0d0e; }
+.side { stroke: #1b1d20; stroke-width: 1.5; stroke-linejoin: round; fill: #fbfaf8; }
+.side.black { fill: #24272b; stroke: #0c0d0e; }
 .side { align-self: center; flex: none; width: 1.5rem; height: 1.5rem; background: var(--walnut); }
 .stage { position: relative; display: flex; gap: .45rem; }
 .stage .board { flex: 1; min-width: 0; }

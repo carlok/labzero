@@ -104,9 +104,11 @@ function drawing(name) {
   return svg;
 }
 function man(name) {
-  const svg = drawing(name);
-  svg.classList.toggle("black", name === name.toLowerCase());
-  return $("board").appendChild(svg);
+  const img = new Image();
+  img.src = `pieces/${name === name.toLowerCase() ? "b" : "w"}${name.toUpperCase()}.svg`;
+  img.alt = "";  // the board has one description for all of it
+  img.draggable = false;
+  return $("board").appendChild(img);
 }
 // Beside each player: the pieces they have more of, and the points of the one ahead.
 const WORTH = { q: 9, r: 5, b: 3, n: 3, p: 1 };

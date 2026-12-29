@@ -64,4 +64,6 @@ More under [building and testing](docs/guides/building_and_testing.md).
 
 ## Licence
 
-MIT, see [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE). Two parts of the project page are other people's work under
+the GPL: [Stockfish](site/stockfish/README.txt) and the
+[pieces of the 2D board](site/pieces/README.txt).

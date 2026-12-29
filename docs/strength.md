@@ -37,8 +37,10 @@ believe that the true value is between 3500 and 3620, for these reasons:
 
 - Carp is the only opponent of similar strength, and that match gives the lowest value.
   Large differences are harder to turn into a rating.
-- We compiled the opponents ourselves for an Apple M3 Pro. CCRL tests on Intel and AMD
-  processors, where the engines' speeds may compare differently. We have not measured this.
+- We played on an Apple M3 Pro, with opponents we compiled ourselves. CCRL tests on Intel
+  and AMD processors. On an Intel server (Skylake) LabZero loses 11% of its speed
+  relative to Carp and 22% relative to Reckless, and gains 5% on Frozenight. If twice the
+  speed is worth about 60 Elo, the average drops by 7 points, to 3560.
 - The match against Stockfish with limited strength, below, points lower: about 3370. A
   strong engine that weakens itself on purpose is a different kind of opponent, but we
   cannot explain the whole difference.
