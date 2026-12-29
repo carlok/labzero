@@ -37,8 +37,8 @@ scripts/compare-on-games.py --old OLD --new NEW --hours 48 --out results.json
 ```
 
 About 45 minutes for 90 games. The old version gets two million nodes per move and
-the new one the same time. The bot has more in a real game: about 3.3 million on
-its own time at 3+2, plus the opponent's time.
+the new one the same time. The bot has more in a real game at 3+2: about 3.3
+million on each of its two threads, plus the opponent's time.
 A serious mistake costs at least 10 points of 100.
 Use `--limit 500` for a quick look. **Pass:** the gain is not clearly negative.
 Look at any group of positions where the new version is worse, and at the moves
@@ -58,11 +58,14 @@ Old version: the same engine with the previous 256-wide network (commit 4dd5bdd)
 - **Laboratory:** +116 Elo [+101, +132], 66.1% of 1,000 games. Passed. Played with
   the settings above and a different set of openings. More matches are in
   `match_results_2026-12.md`.
+- **Laboratory, longer thinking:** +131 Elo [+105, +158], 131 wins, 146 draws and 23
+  losses in 300 games at one million nodes per move (880,000 for the new version,
+  which is slower).
 - **Real games:** 5,509 positions from 93 games (28 and 29 December). Passed, but
   the gain is small and not certain: points lost per 100 moves 0.81 → 0.75, gain
   +0.06 [−0.04, +0.16]. Same move in 67%; new clearly better in 206 positions, old
-  in 172. A longer match is running to see how much of the laboratory gain is left
-  when both versions think for longer.
+  in 172. This looks like far less than the laboratory gain. Longer thinking does not
+  explain it: see the second match.
 
   | Positions | Number | Old: points lost per 100 moves | New | Serious mistakes, old | New |
   |-----------|-------:|----:|----:|----:|----:|
