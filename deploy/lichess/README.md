@@ -42,6 +42,21 @@ systemctl enable --now labzero-lichess
 journalctl -u labzero-lichess -f
 ```
 
+Optional, for speed: set aside large memory pages for the hash table, one 2 MB
+page for every 2 MB of `hash_mb` in `config.toml` (128 pages for 256 MB). On a 2-core VM this
+made the engine 11% faster. As root:
+
+```bash
+echo 'vm.nr_hugepages = 128' > /etc/sysctl.d/60-labzero-hugepages.conf
+sysctl vm.drop_caches=3 vm.compact_memory=1 vm.nr_hugepages=128
+grep HugePages_Total /proc/meminfo
+```
+
+The last line should say 128. If it says less, memory is too scattered: repeat the
+second command, or reboot. The engine uses these pages if there are enough for the
+whole table and ordinary memory otherwise. Nothing else can use them, so set aside
+only what the engine needs.
+
 Notes:
 
 - Run the account in one place only. Two copies with the same token answer the

@@ -143,7 +143,9 @@ impl Engine {
                 let mb = (mb as usize).clamp(1, MAX_HASH_MB);
                 let mut s = self.searcher.lock().unwrap();
                 if s.tt.size_mb() != mb {
-                    // Free the old table before allocating the new one.
+                    // Free the old table before allocating the new one; the
+                    // helpers hold on to it too.
+                    s.helpers.clear();
                     s.tt = Arc::new(TranspositionTable::new(1));
                     s.tt = Arc::new(TranspositionTable::new(mb));
                 }

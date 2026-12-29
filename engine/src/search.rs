@@ -160,6 +160,9 @@ const PAD: usize = 4;
 pub struct Searcher {
     pub tt: Arc<TranspositionTable>,
     pub signals: Arc<Signals>,
+    /// Searchers for the other threads, kept so that they remember what they
+    /// learned from one move to the next.
+    pub helpers: Vec<Searcher>,
     /// Colour, then from and to squares, each split by "attacked by the enemy".
     quiet_hist: Box<[[[i16; 128]; 128]; 2]>,
     noisy_hist: Box<[[i16; 6]; NO_PIECE_TO]>,
@@ -209,6 +212,7 @@ impl Searcher {
         Self {
             tt,
             signals,
+            helpers: Vec::new(),
             quiet_hist: boxed([[0; 128]; 128]),
             noisy_hist: boxed([0; 6]),
             cont_hist: boxed([0; NO_PIECE_TO]),
@@ -246,6 +250,7 @@ impl Searcher {
     /// Forget everything learned from earlier positions.
     pub fn clear(&mut self) {
         self.tt.clear();
+        self.helpers.clear();
         self.clear_history();
     }
 

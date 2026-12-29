@@ -83,6 +83,9 @@ the increment.
 
 Unused time at the end costs nothing measurable, so 1/24 stays.
 
+Tried again on 29 December with the 512-wide network and both sides thinking on
+the opponent's time: 1/16 against 1/24 gave −6 [−22, +11] in 600 games. Still 1/24.
+
 ## Speed, and how much the training data matters
 
 The same search, faster: move lists are no longer cleared before use, and the

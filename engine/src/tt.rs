@@ -38,8 +38,97 @@ struct Entry {
 #[repr(align(64))]
 struct Bucket([Entry; 4]);
 
+/// The table's memory. On Linux it comes from the 2 MB pages an administrator
+/// has set aside (`vm.nr_hugepages`), if there are enough: nearly every lookup
+/// is a cache miss, and with 4 kB pages the processor has to find the address
+/// first. Otherwise it is ordinary memory.
+struct Buckets {
+    ptr: *const Bucket,
+    len: usize,
+    /// Owns the memory unless it was mapped.
+    heap: Vec<Bucket>,
+}
+
+// SAFETY: buckets hold only atomics, and the memory lives as long as `Buckets`.
+unsafe impl Send for Buckets {}
+unsafe impl Sync for Buckets {}
+
+impl Buckets {
+    fn new(len: usize) -> Self {
+        if let Some(ptr) = huge::map(len * std::mem::size_of::<Bucket>()) {
+            return Self {
+                ptr: ptr.cast(),
+                len,
+                heap: Vec::new(),
+            };
+        }
+        let heap: Vec<Bucket> = (0..len).map(|_| Bucket::default()).collect();
+        Self {
+            ptr: heap.as_ptr(),
+            len,
+            heap,
+        }
+    }
+}
+
+impl std::ops::Deref for Buckets {
+    type Target = [Bucket];
+
+    #[inline(always)]
+    fn deref(&self) -> &[Bucket] {
+        // SAFETY: `ptr` points to `len` buckets, zeroed or built by `new`.
+        unsafe { std::slice::from_raw_parts(self.ptr, self.len) }
+    }
+}
+
+impl Drop for Buckets {
+    fn drop(&mut self) {
+        if self.heap.is_empty() {
+            huge::unmap(self.ptr.cast(), self.len * std::mem::size_of::<Bucket>());
+        }
+    }
+}
+
+#[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+mod huge {
+    const PAGE: usize = 2 << 20;
+    /// Read and write; private, anonymous, filled now, from the 2 MB pool.
+    const PROT: i32 = 1 | 2;
+    const FLAGS: i32 = 0x02 | 0x20 | 0x8000 | 0x4_0000 | 21 << 26;
+
+    extern "C" {
+        fn mmap(addr: *mut u8, len: usize, prot: i32, flags: i32, fd: i32, offset: i64) -> *mut u8;
+        fn munmap(addr: *mut u8, len: usize) -> i32;
+    }
+
+    /// Zeroed memory in 2 MB pages, or `None` if not enough are set aside.
+    pub fn map(bytes: usize) -> Option<*const u8> {
+        if bytes < PAGE {
+            return None;
+        }
+        let len = bytes.next_multiple_of(PAGE);
+        // SAFETY: a new private mapping; the result is checked for MAP_FAILED.
+        let p = unsafe { mmap(std::ptr::null_mut(), len, PROT, FLAGS, -1, 0) };
+        (p as isize != -1).then_some(p.cast_const())
+    }
+
+    pub fn unmap(ptr: *const u8, bytes: usize) {
+        // SAFETY: `ptr` and the rounded length are those of a mapping from `map`.
+        unsafe { munmap(ptr.cast_mut(), bytes.next_multiple_of(PAGE)) };
+    }
+}
+
+#[cfg(not(all(target_os = "linux", target_pointer_width = "64")))]
+mod huge {
+    pub fn map(_bytes: usize) -> Option<*const u8> {
+        None
+    }
+
+    pub fn unmap(_ptr: *const u8, _bytes: usize) {}
+}
+
 pub struct TranspositionTable {
-    buckets: Vec<Bucket>,
+    buckets: Buckets,
     age: AtomicU8,
 }
 
@@ -97,7 +186,7 @@ impl TranspositionTable {
     pub fn new(mb: usize) -> Self {
         let n = (mb.max(1) << 20) / std::mem::size_of::<Bucket>();
         Self {
-            buckets: (0..n).map(|_| Bucket::default()).collect(),
+            buckets: Buckets::new(n),
             age: AtomicU8::new(0),
         }
     }

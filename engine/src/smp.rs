@@ -24,9 +24,12 @@ pub fn run_search(
     if threads <= 1 {
         return main.think(board, limits, Some(on_info));
     }
-    thread::scope(|scope| {
-        for _ in 1..threads {
-            let mut helper = Searcher::new(Arc::clone(&main.tt), Arc::clone(&main.signals));
+    let mut helpers = std::mem::take(&mut main.helpers);
+    helpers.resize_with(threads - 1, || {
+        Searcher::new(Arc::clone(&main.tt), Arc::clone(&main.signals))
+    });
+    let result = thread::scope(|scope| {
+        for helper in &mut helpers {
             thread::Builder::new()
                 .stack_size(STACK_BYTES)
                 .spawn_scoped(scope, move || {
@@ -41,5 +44,7 @@ pub fn run_search(
         let result = main.think(board, limits, Some(on_info));
         main.signals.stop.store(true, Relaxed);
         result
-    })
+    });
+    main.helpers = helpers;
+    result
 }

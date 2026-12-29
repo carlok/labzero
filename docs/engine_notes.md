@@ -24,6 +24,15 @@ found for the same pawn structure, the same pieces per side and the last move.
 These are published, widely used methods. The code and constants are original;
 constants live in `tune.rs` and were set by our own matches.
 
+With several threads, each one keeps its history tables from one move to the next.
+Until 29 December only the first did, and the others started from nothing on every
+move: +11 Elo [+1, +22] with two threads.
+
+Nearly every hash table lookup misses the processor's caches, and with 4 kB memory
+pages it also has to look up the address. On Linux the table uses 2 MB pages if an
+administrator has set enough aside (`deploy/lichess/README.md`): 11% faster with two
+threads on the bot's server, same moves.
+
 ## Evaluation (`engine/src/nnue.rs`)
 
 768 piece-square inputs per side, mirrored by king file → 512 → 8 outputs chosen
