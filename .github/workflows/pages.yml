@@ -15,30 +15,29 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  robot:
-    name: the robot's script comes from tools/mascot
+  pack:
+    name: check the robot's script and pack the page
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - run: npm ci && npm run build
         working-directory: tools/mascot
       - run: git diff --exit-code --stat site/mascot
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
 
+  # In its own job: right after the upload, GitHub does not always find the packed page yet
+  # (https://github.com/actions/deploy-pages/issues/451).
   deploy:
-    needs: robot
+    needs: pack
     runs-on: ubuntu-latest
     permissions:
-      contents: read
       pages: write
       id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: site
       - id: deployment
         uses: actions/deploy-pages@v4
