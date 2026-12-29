@@ -51,6 +51,26 @@ one a little, so this check cannot replace the match.
 
 Newest first.
 
+### 29 December 2026: faster and with a better second thread (commit 0ec21cc)
+
+Old version: 512-wide network (commit 8a3158b, below). Two changes: the second
+thread remembers what it learned between moves, and the hash table uses large memory
+pages where the server offers them.
+
+- **Speed on the bot's server:** 880,000 positions per second and thread against
+  793,000 with two threads (+11%). With one thread, +7% to +15% in four runs. Same
+  moves at the same number of positions.
+- **Laboratory, second thread:** +11 Elo [+1, +22], 51.6% of 1,500 games with two
+  threads each. Passed.
+- **Laboratory, large pages:** +12 Elo [−0, +25], 51.8% of 1,200 games on the bot's
+  server. Passed as a change of speed only. The two changes were not matched together.
+- **Real games:** the same 5,509 positions, the new version with 11% more nodes.
+  Passed: points lost per 100 moves 0.73 → 0.67, gain +0.06 [+0.03, +0.10]. Same move
+  in 98%; new clearly better in 28 positions, old in 9. Serious mistakes 121 → 108. It
+  is better or equal in every group of positions. This check uses one thread, so it
+  shows only the gain from speed.
+- **On Lichess afterwards:** not yet known. Rating before: 2639.
+
 ### 29 December 2026: 512-wide network (commit 8a3158b)
 
 Old version: the same engine with the previous 256-wide network (commit 4dd5bdd).
@@ -84,4 +104,5 @@ Old version: the same engine with the previous 256-wide network (commit 4dd5bdd)
   The moves played in the games were better than either replay (0.47 points per 100
   moves, 66 serious mistakes): the bot has more time than the replay gives, thinks
   on the opponent's time and keeps its hash table between moves.
-- **On Lichess afterwards:** not yet known. Rating before: 2639.
+- **On Lichess afterwards:** it played no rated game; the version above replaced it the
+  same day, before the bot's daily limit ended.
