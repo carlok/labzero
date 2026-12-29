@@ -36,8 +36,10 @@ fix, a clean-up), the range must not lie below zero.
 scripts/compare-on-games.py --old OLD --new NEW --hours 48 --out results.json
 ```
 
-About half an hour for 90 games. Two million nodes per move for the old version,
-roughly what the bot's server manages at 3+2, and the same time for the new one.
+About 45 minutes for 90 games. The old version gets two million nodes per move and
+the new one the same time. The bot has more in a real game: about 3.3 million on
+its own time at 3+2, plus the opponent's time.
+A serious mistake costs at least 10 points of 100.
 Use `--limit 500` for a quick look. **Pass:** the gain is not clearly negative.
 Look at any group of positions where the new version is worse, and at the moves
 that lost games.
@@ -56,5 +58,27 @@ Old version: the same engine with the previous 256-wide network (commit 4dd5bdd)
 - **Laboratory:** +116 Elo [+101, +132], 66.1% of 1,000 games. Passed. Played with
   the settings above and a different set of openings. More matches are in
   `match_results_2026-12.md`.
-- **Real games:** running.
+- **Real games:** 5,509 positions from 93 games (28 and 29 December). Passed, but
+  the gain is small and not certain: points lost per 100 moves 0.81 → 0.75, gain
+  +0.06 [−0.04, +0.16]. Same move in 67%; new clearly better in 206 positions, old
+  in 172. A longer match is running to see how much of the laboratory gain is left
+  when both versions think for longer.
+
+  | Positions | Number | Old: points lost per 100 moves | New | Serious mistakes, old | New |
+  |-----------|-------:|----:|----:|----:|----:|
+  | All positions | 5509 | 0.81 | 0.75 | 135 | 116 |
+  | 24 or more pieces | 1041 | 2.11 | 1.83 | 68 | 57 |
+  | 16 to 23 pieces | 1571 | 1.08 | 1.03 | 54 | 46 |
+  | Fewer than 16 pieces | 2897 | 0.20 | 0.22 | 13 | 13 |
+  | With White | 2419 | 0.78 | 0.72 | 57 | 48 |
+  | With Black | 3090 | 0.84 | 0.78 | 78 | 68 |
+  | In lost games | 1715 | 0.85 | 0.87 | 49 | 50 |
+
+  23 of the 24 lost games had a move that cost more than 5 points of 100. Asked
+  again, the old version plays something much better in 10 of them and the new one
+  in 9, so the new network does not cure those losses.
+
+  The moves played in the games were better than either replay (0.47 points per 100
+  moves, 66 serious mistakes): the bot has more time than the replay gives, thinks
+  on the opponent's time and keeps its hash table between moves.
 - **On Lichess afterwards:** not yet known. Rating before: 2639.
