@@ -11,4 +11,4 @@ Licence:  GNU General Public License, version 2 or any later version. The text o
           version 3 is in ../stockfish/Copying.txt
 
 The rest of LabZero has its own licence (MIT). The pieces of the 3D board and the small
-ones beside the players' names are LabZero's own.
+taken ones beside the players' names are LabZero's own.

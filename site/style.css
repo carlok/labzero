@@ -71,6 +71,8 @@ section > p { max-width: 42rem; }
 .player { display: flex; align-items: baseline; gap: .5rem; margin: .3rem 0; font: 500 1.1rem/1.3 var(--head); }
 .player .name { flex: 0 1 auto; min-width: 3rem; overflow: hidden; padding-bottom: .1rem; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
 .player span { flex: none; color: var(--soft); }
+#own .name { flex: none; }
+#own span { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .player em { flex: none; display: flex; align-items: center; align-self: center; color: var(--soft); font-style: normal; font-variant-numeric: tabular-nums; }
 .player em svg { width: 1.05rem; height: 1.05rem; margin-left: -.62rem; fill: currentColor; }
 .player em svg.new { margin-left: -.12rem; }
@@ -81,8 +83,6 @@ section > p { max-width: 42rem; }
 .board { position: relative; aspect-ratio: 1; overflow: hidden; background: conic-gradient(var(--walnut) 25%, var(--maple) 0 50%, var(--walnut) 0 75%, var(--maple) 0) 0 0 / 25% 25%; }
 .board > * { position: absolute; left: 0; top: 0; width: 12.5%; height: 12.5%; transition: translate .25s ease-out; }
 .board i { background: rgb(77 190 230 / .6); transition: none; }
-.side { stroke: #1b1d20; stroke-width: 1.5; stroke-linejoin: round; fill: #fbfaf8; }
-.side.black { fill: #24272b; stroke: #0c0d0e; }
 .side { align-self: center; flex: none; width: 1.5rem; height: 1.5rem; background: var(--walnut); }
 .stage { position: relative; display: flex; gap: .45rem; }
 .stage .board { flex: 1; min-width: 0; }

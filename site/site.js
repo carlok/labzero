@@ -212,11 +212,12 @@ function players(game) {
   colour = ownBlack ? "Black" : "White";
   for (const [id, p] of [["own", ownBlack ? black : white], ["other", ownBlack ? white : black]]) {
     const name = $(id).querySelector(".name");
-    name.textContent = name.title = p.user?.name ?? "Anonymous";
+    name.title = p.user?.name ?? "Anonymous";
+    name.textContent = id === "own" ? "LabZero" : name.title;  // the account is called LabZeroBot0
     if (p.user) name.href = "https://lichess.org/@/" + encodeURIComponent(p.user.name);
     else name.removeAttribute("href");
     $(id).querySelector("span").textContent = [p === black ? "Black" : "White", p.rating].filter(Boolean).join(", ");
-    $(id).querySelector("svg").classList.toggle("black", p === black);
+    $(id).querySelector(".side").src = `pieces/${p === black ? "b" : "w"}K.svg`;
   }
   // Lichess gives the rating before the game and, at the end, the points won or lost.
   const own = ownBlack ? black : white;
