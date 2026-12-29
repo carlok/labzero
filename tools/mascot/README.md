@@ -18,6 +18,18 @@ When it is ready the element gets a `mascot` event. From then on: `element.masco
 `.play()` (hop and wave), `.walk(to)`, from 0 (home) to 1 (the starting place), and
 `.rest(true)` to pause it.
 
+## Moods
+
+`element.mascot.mood(name)` changes its face and posture until the next call:
+
+| Name | Eye | Body | On the project page |
+|------|-----|------|---------------------|
+| `think` | three dots | taps its head | LabZero is to move |
+| `happy` | a smile | hops, both arms up | LabZero won |
+| `even` | a line | holds a hand out: so-so | a draw |
+| `sad` | half closed | hangs its head and arm | LabZero lost |
+| none | a disc | waits, waves and strolls | the opponent is to move, or no game |
+
 ## Build
 
 The viewer, with the exact versions in `package-lock.json`:

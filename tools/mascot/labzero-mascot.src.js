@@ -3,11 +3,12 @@
    value) and shows it in place of the fallback image inside the element.
    If WebGL is missing or the model fails to load, the image simply stays.
    If the page gives the element a CSS `left`, the robot starts there, walks to
-   left = 0 and later takes short strolls between the two places. */
+   left = 0 and later takes short strolls between the two places. mood() changes its
+   face and posture. */
 import {
-  AdditiveBlending, CanvasTexture, DirectionalLight, Group, HemisphereLight, Mesh, MeshBasicMaterial,
-  NeutralToneMapping, PCFShadowMap, PMREMGenerator, PerspectiveCamera, PlaneGeometry, Scene, Sprite,
-  SpriteMaterial, WebGLRenderer,
+  AdditiveBlending, CanvasTexture, CapsuleGeometry, DirectionalLight, Group, HemisphereLight, Mesh,
+  MeshBasicMaterial, NeutralToneMapping, PCFShadowMap, PMREMGenerator, PerspectiveCamera, PlaneGeometry,
+  Scene, SphereGeometry, Sprite, SpriteMaterial, TorusGeometry, WebGLRenderer,
 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
@@ -16,6 +17,7 @@ const REST_YAW = 0.17;                 // the logo's own three-quarter angle
 const SIDE_YAW = 1.12;                 // turned this far when it walks
 const STEP = 0.55, PACE = 2.7;         // how far a foot swings and the speed, in model units
 const HIP = 1.55;                      // the height the legs swing from
+const MOODS = { think: 'dots', happy: 'smile', sad: 'round', even: 'line' };   // and the eye of each
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const ease = (t) => t * t * (3 - 2 * t);
 
@@ -95,6 +97,26 @@ export async function mount(el, data) {
   });
   for (const r of rings) r.removeFromParent();
 
+  // The eye is a disc. Other moods show other shapes in the same place, one at a time.
+  const disc = eye.children[0], spot = disc.position.clone(), size0 = disc.scale.clone();
+  const shape = (...parts) => {
+    const group = new Group();
+    for (const [geometry, x = 0, turned = 0] of parts) {
+      const part = new Mesh(geometry, disc.material);
+      part.position.x = x; part.rotation.z = turned; group.add(part);
+    }
+    group.position.copy(spot); group.visible = false; eye.add(group);
+    return group;
+  };
+  const end = new SphereGeometry(0.065, 16, 12), ball = new SphereGeometry(0.115, 20, 14);
+  const faces = {
+    round: disc,
+    smile: shape([new TorusGeometry(0.21, 0.065, 12, 32, Math.PI)], [end, -0.21], [end, 0.21]),
+    line: shape([new CapsuleGeometry(0.06, 0.36, 6, 14), 0, Math.PI / 2]),
+    dots: shape([ball, -0.4], [ball], [ball, 0.4]),
+  };
+  faces.smile.position.y -= 0.09;
+
   // Eye glow, and a soft contact shadow that fades when the robot leaves the ground.
   const glow = new Sprite(new SpriteMaterial({ map: radial([[0, 'rgba(120,220,255,.75)'], [0.45, 'rgba(60,170,255,.28)'], [1, 'rgba(0,80,255,0)']]), blending: AdditiveBlending, depthWrite: false, depthTest: false }));
   glow.scale.setScalar(0.92); glow.position.set(0.52, 0, 0.84); eye.add(glow);
@@ -115,8 +137,17 @@ export async function mount(el, data) {
   let look = 0.52, lookTo = 0.52, lean = 0, leanTo = 0;
   let waveAt = -1e9, hopAt = -1e9, blinkAt = 1.8, twitchAt = 6, t = 0, prev = 0, raf = 0, visible = true;
   // Walking: place 0 is home, 1 is where the page put it, `range` pixels to the right.
+  let mood = '', since = 0, face = 'round', cheerAt = 0;
+  const feel = { think: 0, happy: 0, sad: 0, even: 0 };      // how much of each mood shows, 0 to 1
   let range = 0, place = 1, goal = null, gait = 0, stride = 0, turn = 0, strollAt = 0.6, over = false, unit = 1;
   const wave = () => { if (t - waveAt > 2.2) waveAt = t; };
+  const low = () => mood === 'sad' || mood === 'even';
+  function setMood(name) {
+    name = MOODS[name] ? name : '';
+    if (name === mood) return;
+    mood = name; since = cheerAt = t;
+    if (quiet()) draw();
+  }
   const play = () => { if (quiet()) { draw(); return; } hopAt = t; waveAt = t; start(); };
 
   addEventListener('pointermove', (e) => {
@@ -165,14 +196,14 @@ export async function mount(el, data) {
     const left = goal === null ? 0 : (goal - place) * range, way = Math.sign(left);
     if (goal !== null && Math.abs(left) < 0.5) {
       place = goal;
-      if (goal === 0) { waveAt = t + 0.5; strollAt = t + 13 + Math.random() * 9; } else strollAt = t + 1.5 + Math.random() * 2;
+      if (goal === 0) { if (!low()) waveAt = t + 0.5; strollAt = t + 13 + Math.random() * 9; } else strollAt = t + 1.5 + Math.random() * 2;
       goal = null;
     }
     const turned = way && Math.abs(yaw - nearest(way * SIDE_YAW)) < 0.45;
     const wanted = turned && !busy ? clamp(Math.abs(left) / unit, 0.4, 1) : 0;
     gait += (wanted - gait) * (1 - Math.exp(-9 * dt));
     if (way && turned) {
-      const go = Math.min(Math.abs(left), gait * PACE * unit * dt);
+      const go = Math.min(Math.abs(left), gait * PACE * (1 - 0.5 * feel.sad) * unit * dt);
       place += way * go / range;
       stride += go / unit * 1.3 / STEP;                      // the standing foot stays on its spot
       put();
@@ -186,19 +217,20 @@ export async function mount(el, data) {
 
   // ---- animation ---------------------------------------------------------
   function pose() {
-    const still = quiet();
+    const still = quiet(), { think, happy, sad, even } = feel;
     const h = clamp((t - hopAt) / 1.05, 0, 1);              // crouch, jump, land
     let y = 0, sq = 1;
     if (!still && h > 0 && h < 1) {
       if (h < 0.18) sq = 1 - 0.07 * ease(h / 0.18);
-      else if (h < 0.74) { const u = (h - 0.18) / 0.56; y = 4 * u * (1 - u) * 0.8; sq = 1 + 0.035 * Math.sin(u * Math.PI); }
+      else if (h < 0.74) { const u = (h - 0.18) / 0.56; y = 4 * u * (1 - u) * 0.55; sq = 1 + 0.035 * Math.sin(u * Math.PI); }
       else sq = 1 - 0.06 * Math.sin((h - 0.74) / 0.26 * Math.PI);
     }
-    const breathe = still ? 0 : Math.sin(t * 1.9);
+    const breathe = still ? 0 : Math.sin(t * 1.9) * (1 + 2 * sad);
     const big = Math.min(1, gait * 1.4), swing = big * Math.sin(stride), lift = big * Math.cos(stride);
     bot.position.y = y - 0.1 * swing * swing; bot.scale.set(1 / Math.sqrt(sq), sq, 1 / Math.sqrt(sq));
     bot.rotation.y = yaw + lean;
-    bot.rotation.z = still ? 0 : Math.sin(t * 0.95) * 0.008 - 0.055 * lift;
+    bot.rotation.z = still ? 0 : Math.sin(t * 0.95) * 0.008 - 0.055 * lift + 0.03 * even * Math.sin(t * 2.2);
+    bot.rotation.x = 0.07 * sad;
     floor.material.opacity = 1 - y * 0.7; floor.scale.setScalar(1 - y * 0.16);
     floor.scale.x *= 1 - 0.35 * Math.abs(Math.sin(bot.rotation.y));
     for (const { leg, foot, side } of legs) {
@@ -208,22 +240,47 @@ export async function mount(el, data) {
     }
 
     knight.rotation.y = turn + (h > 0.18 && h < 0.86 && !still ? ease((h - 0.18) / 0.68) * Math.PI * 2 : 0);
+    knight.rotation.z = 0.16 * think - 0.42 * sad + (still ? 0 : 0.03 * think * Math.sin(t * 1.3));
+    knight.rotation.x = 0.2 * even;
     knight.position.y = 7 + (still ? 0 : y * 0.22 + breathe * 0.012);
-    const w = clamp((t - waveAt) / 2.2, 0, 1), env = still ? 0 : Math.sin(Math.min(1, w) * Math.PI);
-    arm.rotation.z = env * (0.10 + 0.13 * Math.sin(w * Math.PI * 6)) + breathe * 0.012;
-    hand.rotation.z = env * 0.30 * Math.sin(w * Math.PI * 6 - 0.7);
-    hip.rotation.z = breathe * 0.01;
-    arm.rotation.x = hip.rotation.x = 0.2 * swing;
+    const w = clamp((t - waveAt) / 2.2, 0, 1), env = still ? 0 : Math.sin(Math.min(1, w) * Math.PI) * (1 - clamp(sad + even + happy, 0, 1));
+    // Thinking it taps its head, happy it throws both arms up, sad it lets them hang, and
+    // after a draw it holds a hand out flat: so-so.
+    const beat = still ? 0 : Math.sin(t * 9), tap = still ? 0 : Math.max(0, Math.sin(t * 7)) * (Math.sin(t * 1.1) > 0 ? 1 : 0);
+    const held = 1 - env, stays = 1 - big;
+    arm.rotation.z = env * (0.10 + 0.13 * Math.sin(w * Math.PI * 6)) + breathe * 0.012
+      + held * (think * stays * (0.5 - 0.09 * tap) + happy * (0.32 + 0.14 * beat) - 1.95 * sad - 0.72 * even);
+    hand.rotation.z = env * 0.30 * Math.sin(w * Math.PI * 6 - 0.7) + held * (think * stays * 0.3 - 0.35 * even);
+    hand.rotation.x = still ? 0 : held * even * 0.55 * Math.sin(t * 5);
+    hip.rotation.z = breathe * 0.01 - happy * (0.55 - 0.14 * beat) + 0.1 * sad;
+    arm.rotation.x = 0.2 * swing;
+    hip.rotation.x = arm.rotation.x - Math.PI * happy;       // it swings forward and up, elbow outwards
     torso.scale.set(1 + breathe * 0.0025, 1, 1 + breathe * 0.006);
 
-    const b = clamp((t - blinkAt) / 0.17, 0, 1);
+    // It changes its eye behind a blink.
+    const next = MOODS[mood] ?? 'round', b = clamp((t - blinkAt) / 0.17, 0, 1);
+    if (next !== face && (still || (b >= 0.5 && b < 1))) face = next;
+    else if (next !== face && b <= 0) blinkAt = t;
+    for (const name in faces) faces[name].visible = name === face;
     eye.scale.y = still ? 1 : Math.max(0.08, Math.abs(1 - 2 * b)) || 1;
     if (b >= 1) blinkAt = t + 2.2 + Math.random() * 4;
-    glow.material.opacity = clamp(Math.cos(bot.rotation.y) * 2 - 0.9, 0, 1) * eye.scale.y;   // hidden once the face turns away
+    disc.scale.y = size0.y * (1 - 0.55 * sad); disc.rotation.z = -0.32 * sad;
     // The eye slides along the visor, which curves back towards its ends.
-    eye.position.x = look - 0.52; eye.position.z = -0.05 * (look * look - 0.27);
+    const x = face === 'dots' ? 0.45 * look : face === 'round' ? look * (1 - 0.3 * sad) : 0.8 * look;
+    eye.position.x = x - 0.52; eye.position.y = 5.71 - 0.12 * sad; eye.position.z = -0.05 * (x * x - 0.27);
+    faces.dots.children.forEach((dot, i) => {
+      const p = still ? 0.5 : 0.5 + 0.5 * Math.sin(t * 5.5 - i * 1.1);
+      dot.scale.setScalar(0.62 + 0.5 * p); dot.scale.z *= 0.6; dot.position.y = 0.05 * p;
+      const at = x + dot.position.x; dot.position.z = -0.05 * (at * at - x * x);
+    });
+    const [wide, high] = { round: [0.92, 0.92 - 0.4 * sad], smile: [1.05, 0.85], line: [1.15, 0.55], dots: [1.7, 0.6] }[face];
+    glow.scale.set(wide, high, 1);
+    glow.material.opacity = clamp(Math.cos(bot.rotation.y) * 2 - 0.9, 0, 1) * eye.scale.y * (1 - 0.45 * sad);   // hidden once the face turns away
   }
-  function draw() { pose(); renderer.render(scene, camera); }
+  function draw() {
+    if (quiet()) for (const name in feel) feel[name] = name === mood ? 1 : 0;
+    pose(); renderer.render(scene, camera);
+  }
   function frame(now) {
     raf = 0; if (!visible || document.hidden || quiet()) return;
     const dt = Math.min(0.05, (now - prev) / 1000 || 0.016); prev = now; t += dt;
@@ -235,7 +292,9 @@ export async function mount(el, data) {
       }
     }
     look += ((heading === null ? lookTo : 0) - look) * (1 - Math.exp(-9 * dt)); lean += ((heading === null ? leanTo : 0) - lean) * (1 - Math.exp(-4 * dt));
-    if (t > twitchAt && goal === null) { wave(); twitchAt = t + 11 + Math.random() * 8; }
+    for (const name in feel) feel[name] += ((name === mood ? 1 : 0) - feel[name]) * (1 - Math.exp(-5 * dt));
+    if (mood === 'happy' && t > cheerAt && !dragging) { hopAt = t; cheerAt = t + (t - since < 4 ? 1.3 : 5 + Math.random() * 4); }
+    if (t > twitchAt && goal === null) { if (!mood) wave(); twitchAt = t + 11 + Math.random() * 8; }
     draw(); start();
   }
   function start() { if (!raf && visible && !document.hidden && !quiet()) raf = requestAnimationFrame(frame); }
@@ -255,7 +314,7 @@ export async function mount(el, data) {
   size(); if (!range) waveAt = 0.4;
   start();
   return {
-    play, wave,
+    play, wave, mood: setMood,
     walk: (to) => { goal = clamp(to, 0, 1); },
     rest: (on) => {
       resting = on;

@@ -64,9 +64,17 @@ for (const [idea, elo, low, high, games, kept] of tries) {
 }
 
 // The 3D robot comes after everything else. Until then, and without WebGL, there is a
-// picture of it. It hops when the bot wins and waves when a new game begins.
+// picture of it. It waves when a new game begins, thinks when it is LabZero's turn, and
+// shows for a while how the game ended.
+let feeling = "", feelingEnds = 0;
+function react(mood, seconds) {
+  feeling = mood;
+  $("robot").mascot?.mood(mood);
+  clearTimeout(feelingEnds);
+  if (seconds) feelingEnds = setTimeout(react, seconds * 1000, "");
+}
 addEventListener("load", () => {
-  $("robot").addEventListener("mascot", () => { $("rest").hidden = calm.matches; });
+  $("robot").addEventListener("mascot", () => { $("rest").hidden = calm.matches; react(feeling); });
   if (!navigator.connection?.saveData) import("./mascot/labzero-mascot.js").catch((e) => console.info("No 3D robot:", e.message));
 });
 
@@ -290,7 +298,7 @@ async function follow(id, signal) {
         last = news;
       }
       over = Boolean(news.status) && !/created|started/.test(news.status.name);
-      if (over && live && result(news) === "LabZero won.") $("robot").mascot?.play();
+      if (over && live) react({ "LabZero won.": "happy", "LabZero lost.": "sad", "It ended in a draw.": "even" }[result(news)] ?? "", 180);
       $("h-game").textContent = over ? "The last game" : "Playing now";
       $("game-text").textContent = over ? result(news) : "Live, 3 moves behind";
       $("pause").hidden = over;
@@ -301,6 +309,7 @@ async function follow(id, signal) {
       $(ownBlack ? "own" : "other").querySelector("time").textContent = clock(last.bc);
       look();
       if (!live && shown) $("robot").mascot?.wave();
+      if (!over) react((last.fen.split(" ")[1] === "b") === ownBlack ? "think" : "");
       shown = live = true;
     }
   }
@@ -361,6 +370,7 @@ async function lichess() {
         }
       }
     } catch (e) {
+      if (feeling === "think") react("");
       if (e.name === "AbortError") wait = 0;
       else {
         console.info("Lichess did not answer:", e.message);
