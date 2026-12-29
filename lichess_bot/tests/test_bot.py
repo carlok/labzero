@@ -1509,11 +1509,17 @@ def test_challenge_cooldown_seconds_parses_rate_limit():
     ("error", "sent_to", "naps"),
     [
         # Our own daily limit: nobody else is tried until the wait is over.
-        ('HTTP 429 {"error":"Self played 100 games against other bots today","ratelimit":{"seconds":200}}', 1, 3),
+        (
+            'HTTP 429 {"error":"You played 100 games against other bots today, please wait before challenging '
+            'another bot.","ratelimit":{"key":"bot.vsBot.day","seconds":200}}',
+            1,
+            3,
+        ),
         # The opponent's limit: the next opponent is tried at once.
         ('HTTP 429 {"error":"%s played 100 games against other bots today","ratelimit":{"seconds":200}}', 3, 1),
-        # Too many requests: this round ends.
+        # Too many requests: this round ends, and each further wait is twice as long.
         ("HTTP 429 Too Many Requests", 1, 1),
+        ("HTTP 429 Too Many Requests", 4, 8),
     ],
 )
 def test_challenge_loop_respects_lichess_limits(monkeypatch, tmp_path, error, sent_to, naps):

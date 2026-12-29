@@ -2470,14 +2470,15 @@ def challenge_cooldown_seconds(exc: Exception) -> int | None:
     return None
 
 
-def is_own_daily_limit(exc: Exception, account_id: str) -> bool:
-    """Whether Lichess says that we, not the opponent, played too many bots today."""
-    detail = str(exc).lower()
-    return "against other bots today" in detail and account_id.lower() in detail
+def is_own_daily_limit(exc: Exception) -> bool:
+    """Whether we, not the opponent, played too many bots today: Lichess then says "You"."""
+    return '"You played' in str(exc)
 
 
 # Lichess lets a bot send 200 challenges to bots a day.
 MAX_CHALLENGES_PER_DAY = 198
+# Longest wait after Lichess refuses a challenge for too many requests.
+MAX_THROTTLE_SEC = 30 * 60
 # A bot that ignored a challenge is asked again only after all others.
 SILENT_OPPONENT_SEC = 12 * 60 * 60
 
@@ -2611,6 +2612,7 @@ def challenge_loop(
     # When each bot last ignored us. Bots that accept do so within seconds.
     silent = load_opponent_cooldown(cfg.silent_opponents_file)
     paused_until = 0.0
+    throttled = 0  # refusals for too many requests since the last challenge sent
     nap = cfg.challenge_interval_sec if closest_superior else min(10, cfg.challenge_interval_sec)
     quota.log_status()
     while not state.stop.is_set():
@@ -2679,6 +2681,7 @@ def challenge_loop(
                         state.mark_outgoing_bot_challenge(username)
                         quota.record_challenge()
                         challenged = True
+                        throttled = 0
                         log("CHALLENGE", f"quota will count if {username} starts a bot game", Color.YELLOW)
                         pending_challenges[username_key] = {
                             "challenge_id": challenge_id,
@@ -2700,7 +2703,7 @@ def challenge_loop(
                     except Exception as exc:
                         state.release_reserved_slot(reservation_key)
                         cooldown = challenge_cooldown_seconds(exc)
-                        if cooldown is not None and is_own_daily_limit(exc, account_id):
+                        if cooldown is not None and is_own_daily_limit(exc):
                             paused_until = now + cooldown
                             log("CHALLENGE", f"Lichess daily limit reached; no challenges for {cooldown // 60}m", Color.YELLOW)
                             challenged = True
@@ -2711,7 +2714,11 @@ def challenge_loop(
                         else:
                             log("API", f"challenge to {username} failed: {describe_error(exc)}", Color.GRAY)
                             if "HTTP 429" in str(exc):
-                                paused_until = now + max(60, cfg.challenge_interval_sec)
+                                wait = min(MAX_THROTTLE_SEC, max(60, cfg.challenge_interval_sec) * 2**throttled)
+                                throttled += 1
+                                paused_until = now + wait
+                                log("CHALLENGE", f"too many requests; no challenges for {wait // 60}m", Color.YELLOW)
+                                challenged = True
                                 break
                         if attempts >= cfg.max_challenge_attempts_per_cycle:
                             break
