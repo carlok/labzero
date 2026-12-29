@@ -69,5 +69,12 @@ for matches against a weakened Stockfish; see
 
 1. Run the release checks and record them.
 2. Set the version in `engine/Cargo.toml` and add it to `CHANGELOG.md`.
-3. Push a tag such as `v0.8.0`. GitHub then builds the programs and publishes them
-   ([release.yml](../../.github/workflows/release.yml)).
+3. Push a tag such as `v0.8.0`. GitHub then builds the programs for Windows, macOS and
+   Linux, checks them and publishes them
+   ([release.yml](../../.github/workflows/release.yml)). To build and check without
+   publishing: `gh workflow run release.yml`.
+
+The check, `scripts/check-build.py ENGINE`, tests the rules and searches 25 positions.
+All builds of one version have to give the same moves and node counts. For Windows and
+Linux there are two files: the one with `avx2` in its name is 30 to 50% faster and runs
+on most computers sold since about 2014, the other one on every 64-bit PC.
