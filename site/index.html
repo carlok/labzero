@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://lichess.org; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#15171a">
+  <title>LabZero, an original chess engine</title>
+  <meta name="description" content="A chess engine written from scratch in Rust, with its own neural network. Play it on Lichess or download it for Windows, macOS and Linux.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="LabZero, an original chess engine">
+  <meta property="og:description" content="Written from scratch in Rust, with its own neural network. Play it on Lichess or download it.">
+  <meta property="og:url" content="https://carlok.github.io/labzero/">
+  <meta property="og:image" content="https://carlok.github.io/labzero/og.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="icon" href="icon.png" type="image/png" sizes="48x48">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="preconnect" href="https://lichess.org" crossorigin>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <svg class="drawings" aria-hidden="true">
+    <symbol id="p" viewBox="2.5 1.5 35 35"><path d="M20 9a5.5 5.5 0 0 1 3.4 9.8c2.6 1.5 3.6 4 4.1 8.2h-15c.5-4.2 1.5-6.7 4.1-8.2A5.5 5.5 0 0 1 20 9z"/><path d="M9 34v-3c0-2 1-4 3-4h16c2 0 3 2 3 4v3z"/></symbol>
+    <symbol id="r" viewBox="2.5 1.5 35 35"><path d="M11 8h4v3h3V8h4v3h3V8h4v7l-3 3v9H14v-9l-3-3z"/><path d="M9 34v-3c0-2 1-4 3-4h16c2 0 3 2 3 4v3z"/></symbol>
+    <symbol id="n" viewBox="2.5 1.5 35 35"><path d="M14 27c0-5 4-6 4-9-2 1-3 2.5-5.5 2.5-2.2 0-4-1.5-4-3.5 0-2 3-3.5 4.5-6C14 9 15.5 8 17.5 7.5L18.5 4l3 3.5C28 8.5 30 14 30 20c0 3-.5 5-1 7z"/><circle class="mark" cx="16.5" cy="12.5" r="1.2"/><path d="M9 34v-3c0-2 1-4 3-4h16c2 0 3 2 3 4v3z"/></symbol>
+    <symbol id="b" viewBox="2.5 1.5 35 35"><path d="M20 9c5 3.5 7 7 7 10.5 0 3-1.5 5.5-3 7.5h-8c-1.5-2-3-4.5-3-7.5C13 16 15 12.5 20 9z"/><circle cx="20" cy="7" r="2.2"/><path class="mark line" d="M20 14v7M16.5 17.5h7"/><path d="M9 34v-3c0-2 1-4 3-4h16c2 0 3 2 3 4v3z"/></symbol>
+    <symbol id="q" viewBox="2.5 1.5 35 35"><path d="M8 12l5 7 1-10.5 4.5 9L20 7l1.5 10.5 4.5-9L27 19l5-7-3 15H11z"/><circle cx="8" cy="11" r="1.9"/><circle cx="14" cy="7.5" r="1.9"/><circle cx="20" cy="6" r="1.9"/><circle cx="26" cy="7.5" r="1.9"/><circle cx="32" cy="11" r="1.9"/><path d="M9 34v-3c0-2 1-4 3-4h16c2 0 3 2 3 4v3z"/></symbol>
+    <symbol id="k" viewBox="2.5 1.5 35 35"><path d="M18.5 3h3v2.5H24v3h-2.5V12h-3V8.5H16v-3h2.5z"/><path d="M20 13c2-2.5 11-2.5 11 4 0 4-3 7-4 10H13c-1-3-4-6-4-10 0-6.5 9-6.5 11-4z"/><path d="M9 34v-3c0-2 1-4 3-4h16c2 0 3 2 3 4v3z"/></symbol>
+  </svg>
+  <a class="skip" href="#main">Skip to the content</a>
+  <header class="hero">
+    <div class="floor" aria-hidden="true"></div>
+    <div class="hero-text">
+      <h1 translate="no">Lab<span>Zero</span></h1>
+      <p class="lead">A chess engine that started from nothing: its own Rust code, its own neural network, trained from random numbers.</p>
+      <p class="actions">
+        <a class="button main" href="https://lichess.org/@/LabZeroBot0">Play it on Lichess</a>
+        <a class="button" href="#download">Download</a>
+        <a class="button" href="https://github.com/carlok/labzero">Source on GitHub</a>
+      </p>
+      <p class="live"><span class="dot" id="dot"></span><span id="live-text">The bot plays rated games on Lichess.</span> <a id="watch" href="#game" hidden>Watch the game</a></p>
+    </div>
+    <div class="robot" id="robot" data-labzero-mascot>
+      <img src="mascot/labzero-poster.webp" width="640" height="640" fetchpriority="high" alt="LabZero, a robot shaped like a zero with a chess knight on its head">
+    </div>
+    <button type="button" id="rest" aria-label="Pause the robot" title="Pause the robot" hidden><svg viewBox="0 0 12 12" aria-hidden="true"><path class="stop" d="M2 1h3v10H2zM7 1h3v10H7z"/><path class="go" d="M2.5 1l8 5-8 5z"/></svg></button>
+  </header>
+
+  <main id="main" tabindex="-1">
+    <div class="row">
+    <section class="game" id="game" aria-labelledby="h-game" hidden>
+      <div class="title">
+        <h2 id="h-game">Playing now</h2>
+        <div class="switch" role="group" aria-label="Board"><button type="button" id="deep" aria-pressed="false">3D</button><button type="button" id="flat" aria-pressed="true">2D</button></div>
+      </div>
+      <p class="player" id="other"><svg class="side black" aria-hidden="true"><use href="#k"/></svg><a class="name" translate="no">Opponent</a> <span></span> <em></em> <time></time></p>
+      <div class="stage">
+        <div class="bar" id="bar" role="img" aria-label="Stockfish has not judged the game yet" hidden><i></i><b></b></div>
+        <div class="board" id="board" role="img" aria-label="Chess board"><i></i><i></i></div>
+        <canvas id="board3d" role="img" tabindex="0" title="Drag to turn the board" hidden></canvas>
+      </div>
+      <p class="player" id="own"><svg class="side" aria-hidden="true"><use href="#k"/></svg><a class="name" href="https://lichess.org/@/LabZeroBot0" translate="no">LabZeroBot0</a> <span></span> <em></em> <time></time></p>
+      <p class="note"><span id="game-text" role="status">Connecting to Lichess…</span> <a id="game-link" href="https://lichess.org/@/LabZeroBot0">Open on Lichess</a> <button type="button" id="pause" hidden>Pause</button></p>
+      <p class="note" id="bar-note" hidden>The bar is Stockfish’s opinion, not LabZero’s.</p>
+    </section>
+    <section class="inside" aria-labelledby="h-inside">
+      <h2 id="h-inside">What is inside</h2>
+      <dl>
+        <div><dt>A search</dt><dd>It looks at about 880,000 positions a second on each of the two cores of the bot’s server, and follows the promising lines deeper than the others.</dd></div>
+        <div><dt>A network</dt><dd>It judges positions. It learned from about 110 million of them. Most come from games the engine played against itself, the rest are public positions with Stockfish’s evaluation.</dd></div>
+        <div><dt>No borrowed code</dt><dd>No code or weights come from other engines. The program is a single file and needs nothing else.</dd></div>
+      </dl>
+    </section>
+    </div>
+
+    <section class="strength" aria-labelledby="h-strength">
+      <h2 id="h-strength">How strong is it?</h2>
+      <div class="figures">
+        <div>
+          <p class="number" id="rating">2698</p>
+          <p class="what">Lichess blitz rating</p>
+          <p class="note" id="rating-note">29 December 2026. Rated 3+2 games, nearly all against other bots.</p>
+        </div>
+        <div>
+          <p class="number">≈ 3550</p>
+          <p class="what">Estimated CCRL Blitz rating</p>
+          <p class="note">Our own estimate for version 0.8.0, from 440 games against three engines on the CCRL list. Not an official rating.</p>
+        </div>
+      </div>
+      <p>These numbers come from different scales and cannot be compared with each other, or with a FIDE rating. <a href="https://github.com/carlok/labzero/blob/main/docs/strength.md">How they were measured</a></p>
+    </section>
+
+    <section class="blog" id="blog" aria-labelledby="h-blog">
+      <h2 id="h-blog">From the blog</h2>
+      <ul id="posts">
+        <li><time datetime="2026-12-28">28 December 2026</time> <a href="https://carlok.github.io/blog/2026/12/28/labzero-rebuilt-engine-core/">A rebuilt engine core with its own network, and a busier Lichess bot</a></li>
+      </ul>
+      <p><a href="https://carlok.github.io/blog/tag/labzero/">All posts about LabZero</a></p>
+    </section>
+
+    <section class="download" id="download" aria-labelledby="h-download">
+      <h2 id="h-download">Download</h2>
+      <p>Free, open source (MIT). LabZero has no board of its own: add it to a chess program such as Banksia or Cute Chess. <a href="https://github.com/carlok/labzero/blob/main/docs/guides/user_manual.md">How to do it</a></p>
+      <ul>
+        <li data-os="win"><b>Windows</b> <a href="https://github.com/carlok/labzero/releases/latest/download/labzero-windows-x86_64-avx2.exe" aria-label="Download for Windows">Download</a> <a class="other" href="https://github.com/carlok/labzero/releases/latest/download/labzero-windows-x86_64.exe">other version, if this one does not start</a></li>
+        <li data-os="mac"><b>macOS</b> <a href="https://github.com/carlok/labzero/releases/latest/download/labzero-macos-aarch64" aria-label="Download for macOS">Download</a> <span class="other">Apple Silicon (M1 or later)</span></li>
+        <li data-os="linux"><b>Linux</b> <a href="https://github.com/carlok/labzero/releases/latest/download/labzero-linux-x86_64-avx2" aria-label="Download for Linux">Download</a> <a class="other" href="https://github.com/carlok/labzero/releases/latest/download/labzero-linux-x86_64">other version, if this one does not start</a></li>
+      </ul>
+    </section>
+
+    <section class="tries" aria-labelledby="h-tries">
+      <h2 id="h-tries">Most ideas do not work</h2>
+      <p>An AI writes the engine together with a human. New ideas are tested in matches between the engine with the idea and the one without. On 28 and 29 December 2026, 11 ideas were kept and 13 were not.</p>
+      <details>
+        <summary><span class="more">Show all 24 tests</span><span class="less">Hide the tests</span></summary>
+        <p class="key"><span><i class="k kept"></i> kept</span> <span><i class="k"></i> not kept</span> <span><i class="k bar"></i> 95% range</span></p>
+        <table id="tries">
+          <thead><tr><th scope="col">Idea</th><th scope="col" class="axis"><span id="ticks"></span><b>Elo gained or lost</b></th><th scope="col">Elo</th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <p class="note">The tests used different thinking times and numbers of games, so compare each result with zero, not with the others. <a href="https://github.com/carlok/labzero/blob/main/docs/results/match_results_2026-12.md">All results</a></p>
+      </details>
+    </section>
+  </main>
+
+  <footer>
+    <p><a href="https://github.com/carlok/labzero">GitHub</a> <a href="https://lichess.org/@/LabZeroBot0">Lichess</a> <a href="https://github.com/carlok/labzero/blob/main/docs/README.md">Documentation</a> <a href="https://carlok.github.io/">carlok.github.io</a></p>
+    <p class="note">This page asks lichess.org for the bot’s current rating and game. It stores nothing. The robot moves with <a href="https://threejs.org">three.js</a>. The bar beside the board is <a href="https://github.com/nmrugg/stockfish.js/tree/v19.0.2">Stockfish 19</a> (<a href="stockfish/Copying.txt">GPL 3</a>), a separate program that runs in your browser.</p>
+  </footer>
+  <script src="site.js"></script>
+</body>
+</html>

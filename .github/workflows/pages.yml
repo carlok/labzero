@@ -1,0 +1,44 @@
+name: Project page
+
+# Publishes site/ at https://carlok.github.io/labzero/
+on:
+  push:
+    branches: [main]
+    paths: ["site/**", "tools/mascot/**", ".github/workflows/pages.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  robot:
+    name: the robot's script comes from tools/mascot
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm ci && npm run build
+        working-directory: tools/mascot
+      - run: git diff --exit-code --stat site/mascot
+
+  deploy:
+    needs: robot
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v4

@@ -143,3 +143,16 @@ One thread each, thinking only on their own time.
 |-------|---------|------:|---------------------|------:|-----|
 | 0.8.0 vs 0.7.0 | 1.5 s + 15 ms | 1000 | 543, 359, 98 | 72.2% | +166 [+150, +184] |
 | 0.8.0 vs Stockfish, `UCI_Elo` 3190 | 60 s + 0.5 s | 160 | 86, 65, 9 | 74.0% | +182 [+146, +222] |
+
+At the conditions of the CCRL Blitz list: 76 s + 0.63 s on this computer, which
+Stockfish 10's benchmark makes equal to 2 min + 1 s on CCRL's i7-4770K; hash 128 MB.
+
+| Match | Games | Wins, draws, losses | Score | Elo |
+|-------|------:|---------------------|------:|-----|
+| 0.8.0 vs Frozenight 6.0.0 | 160 | 98, 58, 4 | 79.3% | +234 [+195, +278] |
+| 0.8.0 vs Carp 3.0.1 | 160 | 36, 97, 27 | 52.8% | +20 [−9, +48] |
+| 0.8.0 vs Reckless 0.5.0 | 120 | 96, 24, 0 | 89.9% | +380 [+324, +457] |
+
+The opponents were compiled for this computer (`target-cpu=native`). Carp's authors
+recommend a profile-guided build; here it is no faster (within 2%). What follows from
+these matches: [strength](../strength.md).

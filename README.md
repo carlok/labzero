@@ -4,6 +4,8 @@
 
 # LabZero
 
+**[carlok.github.io/labzero](https://carlok.github.io/labzero/)**: watch it play, live
+
 An original chess engine in Rust, with its own search and its own neural network. No
 code or weights were copied from other engines.
 
@@ -21,8 +23,8 @@ human. Changes are tested in matches before they are kept, and the ideas that fa
 ## Strength
 
 On Lichess the bot has a blitz rating of about 2700 (29 December 2026, nearly all games
-against other bots, still rising). Version 0.8.0 scored 74% in 160 games against
-Stockfish limited to 3190; version 0.7.0 was level with it.
+against other bots, still rising). On the scale of the CCRL Blitz list we estimate about
+3550 for version 0.8.0, from 440 games of our own; CCRL has not tested LabZero.
 What these numbers mean, and how they were measured: [How strong is LabZero?](docs/strength.md)
 
 ## Download

@@ -1,0 +1,119 @@
+# LabZero mascot: the logo robot as a rigged, colour-separated 3D scene.
+# 1 unit = 100 px of the logo. X = viewer's right, Z = up, front = -Y.
+
+# ---- body: a superellipse "0" with a pillowed front and back ----------------
+a = 2.26
+b = 2.93
+cz = 3.90
+depth = 0.82
+n = 2.5
+p = 3.3
+hz = 3.50
+hx = 1.00
+hh = 1.40
+
+def sgnpow(v, e) = pow(abs(v), e) if v >= 0 else 0 - pow(abs(v), e)
+def se(rx, ry, m=96, cx=0, cy=0, e=2.5) = [(cx + rx * sgnpow(cos(2*pi*i/m), 2/e), cy + ry * sgnpow(sin(2*pi*i/m), 2/e)) for i in range(m)]
+# front surface depth at (x, z)
+def reach(x, z) = pow(pow(abs(x)/a, n) + pow(abs(z - cz)/b, n), 1/n)
+def front(x, z) = depth * pow(max(0, 1 - pow(min(1, reach(x, z)), p)), 1/p)
+
+_th = [0-90, 0-72, 0-58, 0-46, 0-36, 0-27, 0-18, 0-9, 0, 9, 18, 27, 36, 46, 58, 72, 90]
+_secs = [(depth * sgnpow(sin(t*pi/180), 2/p), max(0.22, pow(cos(t*pi/180), 2/p))) for t in _th]
+def shellbody(g) = loft([(z * (1 + g/depth), se((a + g) * s, (b + g) * s)) for (z, s) in _secs], segs=96)
+_hole = extrude2d(se(hx, hh, 96, 0, hz - cz, 2.2), 0-2, 2)
+_pill = extrude2d(slot2d(1.95, 0.82, at=(0, 5.71 - cz), segs=24), 0.2, 2)
+_pill_in = extrude2d(slot2d(1.93, 0.80, at=(0, 5.71 - cz), segs=24), 0.3, 2)
+
+body = shellbody(0) | cut(_hole) | cut(_pill)
+  | rot(90, 0, 0) | move(0, 0, cz)
+  | mat("shell_white", color=(0.90, 0.885, 0.875), metallic=0.0, roughness=0.36)
+_floor = extrude2d(slot2d(2.05, 0.92, at=(0, 5.71 - cz), segs=24), 0.05, 0.6)
+visor = shellbody(0-0.035) | intersect(_pill_in)
+  | rot(90, 0, 0) | move(0, 0, cz)
+  | mat("visor_black", color=(0.075, 0.078, 0.085), metallic=0.0, roughness=0.42)
+
+# ---- orange trim around the hole, front and back ----------------------------
+_rim = [(x, 0 - front(x, y + cz) + 0.045, y + cz) for (x, y) in se(hx + 0.055, hh + 0.055, 96, 0, hz - cz, 2.2)]
+_band = rect2d(0.15, 0.17, r=0.055, segs=3)
+trim = sweep(_band, _rim, closed=true, up=(0, 1, 0)) | mirror(y)
+  | mat("trim_orange", color=(0.79, 0.40, 0.20), metallic=0.0, roughness=0.45)
+
+# ---- eye --------------------------------------------------------------------
+eye = ellipsoid(0.24, 0.07, 0.24) | move(0.52, 0 - front(0.52, 5.71) + 0.02, 5.71)
+  | mat("eye_cyan", color=(0.10, 0.32, 0.42), emissive=(0.36, 0.82, 0.98), roughness=0.35)
+
+# ---- collar and knight ------------------------------------------------------
+neck = revolve([(0,6.10),(0.46,6.10),(0.535,6.45),(0.54,6.80),(0,6.80)], segs=48) | scale(1, 0.80, 1)
+  | mat("shell_white", color=(0.90, 0.885, 0.875), metallic=0.0, roughness=0.36)
+collar_low = cyl(0.565, 0.15, segs=48, at=(0, 0, 6.79)) | bevel(outer_rim, 0.055, segs=4) | scale(1, 0.84, 1)
+  | mat("rubber_black", color=(0.06, 0.06, 0.065), roughness=0.5)
+collar_mid = cone(0.545, 0.50, 0.19, segs=48) | bevel(outer_rim, 0.035, segs=3) | scale(1, 0.84, 1) | move(0, 0, 6.945)
+  | mat("trim_orange", color=(0.79, 0.40, 0.20), metallic=0.0, roughness=0.45)
+collar_top = cyl(0.41, 0.07, segs=48, at=(0, 0, 7.045)) | scale(1, 0.84, 1)
+  | mat("rubber_black", color=(0.06, 0.06, 0.065), roughness=0.5)
+
+_kn = [(0.343,7.03),(0.348,7.105),(0.337,7.205),(0.303,7.320),(0.205,7.486),(0.115,7.537),(0.111,7.575),(0.130,7.589),(0.265,7.583),(0.350,7.617),(0.495,7.554),(0.585,7.555),(0.617,7.575),(0.675,7.645),(0.754,7.755),(0.758,7.785),(0.726,7.840),(0.397,8.190),(0.350,8.222),(0.234,8.280),(0.228,8.325),(0.247,8.420),(0.250,8.490),(0.230,8.521),(0.180,8.523),(0.045,8.492),(0-0.040,8.460),(0-0.200,8.370),(0-0.332,8.250),(0-0.400,8.160),(0-0.450,8.070),(0-0.502,7.935),(0-0.534,7.765),(0-0.534,7.635),(0-0.523,7.535),(0-0.492,7.370),(0-0.466,7.290),(0-0.420,7.264),(0-0.330,7.259),(0-0.314,7.245),(0-0.305,7.215),(0-0.299,7.03)]
+_kblank = extrude2d(_kn, 0-0.30, 0.30, plane="xz")
+_kform = ellipsoid(0.86, 0.29, 1.05, segs=48, at=(0-0.02, 0, 7.74))
+knight = _kblank | smooth_intersect(_kform, 0.13, voxel_size=0.034) | smooth(60)
+  | mat("shell_white", color=(0.90, 0.885, 0.875), metallic=0.0, roughness=0.36)
+knight_eyes = sphere(0.08, segs=20, at=[(0.235, 0-0.205, 7.99), (0.235, 0.205, 7.99)])
+  | mat("eye_black", color=(0.02, 0.02, 0.022), roughness=0.12)
+
+# ---- limbs ------------------------------------------------------------------
+def ring(x, z, ang, r, h=0.13) = cyl(r, h, segs=40) | bevel(outer_rim, h*0.36, segs=3) | rot(0, ang, 0) | move(x, 0, z)
+def limb(path, r0, r1) = sweep(circle2d(1, segs=32), bezier(path, segs=36), scales=[r0*0.88 if i == 0 else r1*0.88 if i == 9 else r0 + (r1 - r0)*(i - 1)/7 for i in range(10)], cap="flat", up=(0, 1, 0))
+
+# raised, waving arm (viewer's right)
+wave_joint = ring(2.23, 3.83, 90, 0.335, 0.30)
+  | mat("rubber_black", color=(0.06, 0.06, 0.065), roughness=0.5)
+wave_arm = limb([(2.26,0,3.83), (2.82,0,3.84), (3.00,0,4.22), (3.12,0,4.70)], 0.315, 0.345)
+  | mat("shell_white", color=(0.90, 0.885, 0.875), metallic=0.0, roughness=0.36)
+wave_cuff = ring(3.135, 4.755, 24, 0.335, 0.22)
+  | mat("rubber_black", color=(0.06, 0.06, 0.065), roughness=0.5)
+_palm = ellipsoid(0.50, 0.41, 0.50, segs=40) | rot(0, 14, 0) | move(3.33, 0, 5.20)
+_f1 = ellipsoid(0.24, 0.30, 0.36, segs=28) | rot(6, 0-16, 0) | move(3.06, 0-0.07, 5.35)
+_f2 = ellipsoid(0.255, 0.33, 0.38, segs=28) | rot(6, 6, 0) | move(3.40, 0-0.07, 5.47)
+_f3 = ellipsoid(0.24, 0.30, 0.36, segs=28) | rot(6, 26, 0) | move(3.69, 0-0.06, 5.29)
+wave_hand = _palm | add(_f1) | add(_f2) | add(_f3) | smooth(28)
+  | mat("shell_white", color=(0.90, 0.885, 0.875), metallic=0.0, roughness=0.36)
+
+# arm on the hip (viewer's left)
+hip_joint = ring(0-2.17, 3.79, 90, 0.355, 0.28)
+  | mat("rubber_black", color=(0.06, 0.06, 0.065), roughness=0.5)
+hip_upper = limb([(0-2.22,0,3.79), (0-2.62,0,3.74), (0-2.90,0,3.52), (0-2.93,0,3.13)], 0.335, 0.32)
+  | mat("shell_white", color=(0.90, 0.885, 0.875), metallic=0.0, roughness=0.36)
+hip_elbow = ring(0-2.93, 3.09, 0, 0.318, 0.19)
+  | mat("rubber_black", color=(0.06, 0.06, 0.065), roughness=0.5)
+hip_fore = limb([(0-2.93,0,3.05), (0-2.90,0,2.82), (0-2.72,0,2.62), (0-2.44,0,2.38)], 0.33, 0.33)
+  | mat("shell_white", color=(0.90, 0.885, 0.875), metallic=0.0, roughness=0.36)
+hip_cuff = ring(0-2.42, 2.36, 0-45, 0.325, 0.20)
+  | mat("rubber_black", color=(0.06, 0.06, 0.065), roughness=0.5)
+_fist = ellipsoid(0.37, 0.36, 0.35, segs=36) | rot(0, 30, 0) | move(0-2.24, 0, 2.12)
+_g1 = ellipsoid(0.23, 0.29, 0.22, segs=24) | rot(0, 0-20, 0) | move(0-2.38, 0-0.04, 1.99)
+_g2 = ellipsoid(0.23, 0.29, 0.22, segs=24) | rot(0, 10, 0) | move(0-2.15, 0-0.05, 1.95)
+hip_hand = _fist | add(_g1) | add(_g2) | smooth(28)
+  | mat("shell_white", color=(0.90, 0.885, 0.875), metallic=0.0, roughness=0.36)
+
+# legs and feet
+def leg(s) = limb([(s*1.02,0,1.75), (s*1.05,0,1.35), (s*1.11,0,1.05), (s*1.13,0,0.50)], 0.36, 0.345)
+_sole = [(0,0), (0.42,0), (0.53,0.03), (0.585,0.09), (0.60,0.18), (0.585,0.30), (0.53,0.43), (0.44,0.54), (0.30,0.63), (0.15,0.675), (0,0.685)]
+def foot(s) = revolve(_sole, segs=48) | scale(1, 1.22, 1) | move(s*1.255, 0-0.14, 0)
+leg_l = leg(0-1) | mat("shell_white", color=(0.90, 0.885, 0.875), metallic=0.0, roughness=0.36)
+leg_r = leg(1) | mat("shell_white", color=(0.90, 0.885, 0.875), metallic=0.0, roughness=0.36)
+foot_l = foot(0-1) | mat("shell_white", color=(0.90, 0.885, 0.875), metallic=0.0, roughness=0.36)
+foot_r = foot(1) | mat("shell_white", color=(0.90, 0.885, 0.875), metallic=0.0, roughness=0.36)
+ankle_black = union([ring(s*1.122, z, 0, 0.372, 0.10) for s in [0-1, 1] for z in [0.660, 0.880]])
+  | mat("rubber_black", color=(0.06, 0.06, 0.065), roughness=0.5)
+ankle_orange = union([ring(s*1.122, 0.770, 0, 0.385, 0.16) for s in [0-1, 1]])
+  | mat("trim_orange", color=(0.79, 0.40, 0.20), metallic=0.0, roughness=0.45)
+
+# ---- rig: groups with pivots at the joints ----------------------------------
+group("robot/torso", ["body", "visor", "trim", "neck", "collar_low", "collar_mid", "collar_top"], pivot=(0, 0, 0.7))
+group("robot/eye", ["eye"], pivot=(0, 0, 5.71))
+group("robot/knight", ["knight", "knight_eyes"], pivot=(0, 0, 7.0))
+group("robot/arm_wave", ["wave_joint", "wave_arm", "wave_cuff"], pivot=(2.24, 0, 3.83))
+group("robot/arm_wave/hand", ["wave_hand"], pivot=(3.135, 0, 4.75))
+group("robot/arm_hip", ["hip_joint", "hip_upper", "hip_elbow", "hip_fore", "hip_cuff", "hip_hand"], pivot=(0-2.18, 0, 3.79))
+group("robot/legs", ["leg_l", "leg_r", "foot_l", "foot_r", "ankle_black", "ankle_orange"], pivot=(0, 0, 0))

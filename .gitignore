@@ -90,3 +90,6 @@ experiments/puzzle/out/
 experiments/puzzle/reports/
 experiments/puzzle/puzzles/lichess/
 experiments/puzzle/puzzles/generated/
+
+# Build tools of the project page's robot
+tools/mascot/node_modules/

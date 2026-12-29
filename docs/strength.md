@@ -17,6 +17,32 @@ The range is two of Lichess's rating deviations (45). Most of these games were p
 weaker versions, and the rating was still rising. The bot also uses an opening book,
 which is not part of the engine.
 
+## On the CCRL scale: about 3550 (our own estimate)
+
+[CCRL](https://computerchess.org.uk/) is the best-known rating list for chess engines. It
+has not tested LabZero. To estimate where 0.8.0 would stand on its Blitz list, we played
+three engines from that list under the
+[list's conditions](https://computerchess.org.uk/404/about.html): the equivalent of 2
+minutes plus 1 second per move on their reference computer, one thread, no thinking on
+the opponent's time, 128 MB of hash, no opening book of its own.
+
+| Opponent | CCRL Blitz, 25 December 2026 | Games | Wins, draws, losses | Score | Points to |
+|----------|-----------------------------:|------:|---------------------|------:|----------:|
+| Carp 3.0.1 | 3525 | 160 | 36, 97, 27 | 52.8% | 3545 [3516, 3573] |
+| Frozenight 6.0.0 | 3362 | 160 | 98, 58, 4 | 79.3% | 3596 [3557, 3640] |
+| Reckless 0.5.0 | 3231 | 120 | 96, 24, 0 | 89.9% | 3611 [3555, 3688] |
+
+The average, weighted by how much each match tells, is 3567. We say "about 3550", and
+believe that the true value is between 3500 and 3620, for these reasons:
+
+- Carp is the only opponent of similar strength, and that match gives the lowest value.
+  Large differences are harder to turn into a rating.
+- We compiled the opponents ourselves for an Apple M3 Pro. CCRL tests on Intel and AMD
+  processors, where the engines' speeds may compare differently. We have not measured this.
+- The match against Stockfish with limited strength, below, points lower: about 3370. A
+  strong engine that weakens itself on purpose is a different kind of opponent, but we
+  cannot explain the whole difference.
+
 ## Against Stockfish with limited strength
 
 Stockfish can limit itself to a given rating (`UCI_Elo`), 3190 at most.

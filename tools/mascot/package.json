@@ -1,0 +1,12 @@
+{
+  "name": "labzero-mascot",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "build": "esbuild labzero-mascot.src.js --bundle --minify --format=esm --legal-comments=eof --outfile=../../site/mascot/labzero-mascot.js"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12",
+    "three": "0.185.1"
+  }
+}
