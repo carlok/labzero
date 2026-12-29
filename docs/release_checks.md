@@ -58,7 +58,7 @@ thread remembers what it learned between moves, and the hash table uses large me
 pages where the server offers them.
 
 - **Speed on the bot's server:** 880,000 positions per second and thread against
-  793,000 with two threads (+11%). With one thread, +7% to +15% in four runs. Same
+  793,000 with two threads (+11%). With one thread, +7% to +15% in three runs. Same
   moves at the same number of positions.
 - **Laboratory, second thread:** +11 Elo [+1, +22], 51.6% of 1,500 games with two
   threads each. Passed.
