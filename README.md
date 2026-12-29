@@ -9,7 +9,8 @@ code or weights were copied from other engines.
 
 **[Play it on Lichess](https://lichess.org/@/LabZeroBot0)** ·
 **[Download](https://github.com/carlok/labzero/releases)** ·
-**[Documentation](docs/README.md)**
+**[Documentation](docs/README.md)** ·
+**[Blog](https://carlok.github.io/blog/tag/games/)**
 
 [![CI](https://github.com/carlok/labzero/actions/workflows/ci.yml/badge.svg)](https://github.com/carlok/labzero/actions/workflows/ci.yml)
 
