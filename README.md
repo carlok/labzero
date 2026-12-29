@@ -34,7 +34,7 @@ printf 'uci\nisready\nquit\n' | ./labzero-macos-aarch64
 
 Point your UCI GUI (Banksia, Cute Chess, etc.) at that path. To build from source instead, see below.
 
-Maintainers: push a semver tag to publish — `git tag v0.7.0 && git push origin v0.7.0` runs [`.github/workflows/release.yml`](.github/workflows/release.yml).
+Maintainers: run the [release checks](docs/release_checks.md), then push a semver tag to publish — `git tag v0.7.0 && git push origin v0.7.0` runs [`.github/workflows/release.yml`](.github/workflows/release.yml).
 
 ## Quick start (Podman)
 
@@ -101,6 +101,7 @@ Use `RECORD=1` on gauntlet runs to auto-update `docs/strength/superhuman-band.md
 - [Submission package](docs/submission_package.md)
 - [Lichess bot setup](docs/lichess_bot_setup.md)
 - [Human play QA checklist](docs/human_play_checklist.md)
+- [Release checks and their results](docs/release_checks.md)
 - [Originality policy](docs/originality_policy.md)
 - [Reproducibility / Podman](docs/reproducibility.md)
 - [UCI commands](docs/uci_supported.md)
