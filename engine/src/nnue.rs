@@ -21,7 +21,7 @@ use crate::mov::MoveKind;
 use crate::piece::{Piece, PieceKind};
 use crate::square::{piece_index, pop_lsb, Bitboard, Square};
 
-pub const HIDDEN: usize = 256;
+pub const HIDDEN: usize = 512;
 const BUCKETS: usize = 8;
 /// King zones: b1-corner, centre of the back rank, second rank, further up.
 const ZONES: usize = 4;

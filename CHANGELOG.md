@@ -3,7 +3,7 @@
 ## Unreleased
 
 - **Engine rebuilt:** legal move generation, corrected exchange evaluation, new principal variation search with modern pruning and extensions, new clock handling for sudden death, increment and moves-to-go. Notes in `docs/engine_notes.md`, match results in `docs/match_results_2026-12.md`.
-- **Evaluation:** a neural network is built into the binary (`engine/nets/default.lzc`). It was trained from random weights on public Stockfish-evaluated positions and 13M positions of our own self-play. `NnueFile=none` switches to the classical evaluation.
+- **Evaluation:** a neural network is built into the binary (`engine/nets/default.lzc`). It was trained from random weights on public Stockfish-evaluated positions and about 100M positions of our own self-play. `NnueFile=none` switches to the classical evaluation.
 - **UCI:** `Ponder`, `ponderhit`, `MoveOverhead`, `OwnBook`/`BookFile`, `NnueFile`. A `movetime` sent with clocks is a cap.
 - **Tooling:** `tools/` has a match runner (SPRT, SPSA), self-play data generation and a book builder; `scripts/nnue-train.py` trains the network.
 - **Lichess:** `deploy/lichess/` runs the bot as a service on a Linux VM.

@@ -1,4 +1,4 @@
-# Match results (28 December 2026)
+# Match results (28 and 29 December 2026)
 
 All matches: `matchrun`, 2,356 random 8-ply openings that Stockfish scores
 within ±0.70, each played twice with colours swapped, Apple M3 Pro, one thread.
@@ -105,3 +105,29 @@ Searches this short exaggerate the effect.
 
 Tried on the server without success: 2 MB memory pages for the hash table (the
 system could supply only 44 of 256 MB) and an AVX-512 build (slower).
+
+## Networks trained on 110 million positions (29 December)
+
+A night of self-play added 1.44 million games (109 million positions) at 4,000
+nodes per move. The last four of its eight rounds were played with a network
+trained on the first three. The full networks below started from random weights
+and saw the whole set ten times. Opponent: the network in use until then, trained
+on 15 million positions.
+
+| Network | 10k nodes, 2,000 games | 1.5 s + 15 ms, 1,000 games |
+|---------|------------------------|----------------------------|
+| 256 wide, after three rounds (46M positions) | +37 [+25, +50] | |
+| 256 wide | +95 [+82, +108] | +109 [+93, +125] |
+| 256 wide, four king zones | +92 [+79, +105] | +106 [+90, +123] |
+| 512 wide | +144 [+131, +158] | +116 [+101, +132] |
+
+The 512-wide network searches 12% fewer nodes per second on an M3 Pro, and 8 to
+14% fewer on the Lichess bot's server. Against the 256-wide one, with that
+handicap built into the node counts, 1,500 games per row:
+
+| Nodes per move (512 vs 256) | Score | Elo |
+|-----------------------------|------:|-----|
+| 8,770 vs 10,000 | 51.5% | +10 [−4, +25] |
+| 52,600 vs 60,000 | 52.6% | +18 [+6, +30] |
+
+The 512-wide network is now the embedded one.

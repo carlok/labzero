@@ -26,10 +26,10 @@ constants live in `tune.rs` and were set by our own matches.
 
 ## Evaluation (`engine/src/nnue.rs`)
 
-768 piece-square inputs per side, mirrored by king file → 256 → 8 outputs chosen
+768 piece-square inputs per side, mirrored by king file → 512 → 8 outputs chosen
 by piece count. The format also allows separate weights for four king zones; the
-network in use has one set for all, because zones lost a match with the data we
-had. Weights started from random numbers. Training data:
+network in use has one set for all, because zones have not won a match yet.
+Weights started from random numbers. Training data, about 110 million positions:
 
 1. public positions with Stockfish evaluations (the same set as the earlier v3
    network), quiet ones only;
@@ -38,10 +38,12 @@ had. Weights started from random numbers. Training data:
 
 The second source mattered most: see `match_results_2026-12.md`.
 
-Two lessons. A 512-wide network had lower error on held-out *analysis* positions
-and still lost to the 256-wide one, so error on that set does not predict
-strength. And rounding to integers cost about 8 centipawns per evaluation, so
-the last 30% of training now runs with rounded weights.
+Two lessons. Width needs data: trained on analysis positions alone, a 512-wide
+network had lower error on held-out ones and still lost to a 256-wide one; with
+110 million positions, mostly self-play, it won although it searches about 12%
+fewer nodes per second.
+And rounding to integers cost about 8 centipawns per evaluation, so the last 30%
+of training now runs with rounded weights.
 
 When a king crosses the middle of the board (or changes zone, in a network with
 zones), the first layer has to start again. It then takes the last sums seen for
