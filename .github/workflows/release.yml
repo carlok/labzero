@@ -84,7 +84,7 @@ jobs:
       - run: |
           cd dist
           head -50 *.signature
-          test "$(cat *.signature | sort -u | wc -l)" -eq 1
+          test "$(cat *.signature | tr -d '\r' | sort -u | wc -l)" -eq 1
 
   release:
     name: publish GitHub Release

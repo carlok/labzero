@@ -1,14 +1,22 @@
 # Changelog
 
-## Unreleased
+## 0.8.0 — 2026-12-29
+
+- **Evaluation:** new neural network, 512 instead of 256 neurons wide, trained from random weights on about 110 million positions, most of them from our own self-play: +116 Elo [+101, +132] against the previous one.
+- **Speed:** the same search takes 12 to 18% less time. All threads keep what they learned between moves, and on Linux the hash table uses 2 MB memory pages if enough are set aside (`deploy/lichess/README.md`).
+- **Books:** `BookFile` also reads Polyglot books (`.bin`).
+- **Downloads:** new for Windows; Windows and Linux have a faster version for processors with AVX2; the Linux programs run on every distribution. All builds are checked to give the same moves (`scripts/check-build.py`).
+- **Release checks:** every version is matched against the previous one and compared with it on the bot's real games (`scripts/compare-on-games.py`, `docs/results/release_checks.md`).
+- **Lichess bot:** thinks on the opponent's time, chooses opponents by its own estimate of its strength, greets at the start of a game, sees draw offers, aborts games that never start, and resumes by itself when a daily limit ends.
+- **Tooling:** the match runner plays with increments; training handles more data than fits in memory.
+- **Documentation:** new [index](docs/README.md), new page on [strength](docs/strength.md), the bot's guide in three parts, June's documents moved to `docs/archive/2026-06/`.
+
+## 0.7.0 — 2026-12-28
 
 - **Engine rebuilt:** legal move generation, corrected exchange evaluation, new principal variation search with modern pruning and extensions, new clock handling for sudden death, increment and moves-to-go. Notes in `docs/engine/engine_notes.md`, match results in `docs/results/match_results_2026-12.md`.
-- **Evaluation:** a neural network is built into the binary (`engine/nets/default.lzc`). It was trained from random weights on public Stockfish-evaluated positions and about 100M positions of our own self-play. `NnueFile=none` switches to the classical evaluation.
-- **Speed:** all threads keep what they learned between moves, and on Linux the hash table uses 2 MB memory pages if enough are set aside (`deploy/lichess/README.md`).
+- **Evaluation:** a neural network is built into the binary (`engine/nets/default.lzc`). It was trained from random weights on public Stockfish-evaluated positions and 13M positions of our own self-play. `NnueFile=none` switches to the classical evaluation.
 - **UCI:** `Ponder`, `ponderhit`, `MoveOverhead`, `OwnBook`/`BookFile`, `NnueFile`. A `movetime` sent with clocks is a cap.
-- **Release checks:** every version is matched against the previous one and compared with it on the bot's real games (`scripts/compare-on-games.py`, `docs/results/release_checks.md`).
 - **Tooling:** `tools/` has a match runner (SPRT, SPSA), self-play data generation and a book builder; `scripts/nnue-train.py` trains the network.
-- **Documentation:** new [index](docs/README.md), new page on [strength](docs/strength.md), the bot's guide in three parts, June's documents moved to `docs/archive/2026-06/`.
 - **Lichess:** `deploy/lichess/` runs the bot as a service on a Linux VM.
 - **Removed:** `labzero selfplay` and the `LABZERO_NNUE*`, `LABZERO_POLICY*` and `LABZERO_ROOT_POLICY` variables. The host sprint, NNUE and policy scripts that use them no longer apply.
 - **Build:** default release profile now uses thin LTO, one codegen unit, and panic abort at the workspace root.

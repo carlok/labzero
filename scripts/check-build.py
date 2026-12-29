@@ -76,7 +76,7 @@ def main() -> int:
     signature = f"{nodes} {digest.hexdigest()[:16]}"
     print(f"{name[8:]}: rules OK, signature {signature}, {nodes / elapsed / 1000:.0f} knps")
     if args.out:
-        Path(args.out).write_text(signature + "\n")
+        Path(args.out).write_text(signature + "\n", newline="\n")
     return 0
 
 
