@@ -1872,9 +1872,13 @@ def play_game(
                     log("START", f"▶️ {game_id} bot={side} {matchup_label(event)}", Color.RED)
                     notify(cfg, notify_message_start(game_id, cfg, color, event))
                     opponent_player = player_obj(event, "black" if color == chess.WHITE else "white")
-                    if quota is not None and is_bot_user(opponent_player) and state.consume_outgoing_bot_game(opponent_player):
-                        quota.record_attempt()
-                        quota.log_status()
+                    if quota is not None and is_bot_user(opponent_player):
+                        outgoing = state.consume_outgoing_bot_game(opponent_player)
+                        # Lichess counts the games we accept too. Later moves mean that
+                        # we are back in a game that was counted before a restart.
+                        if outgoing or len(event.get("state", {}).get("moves", "").split()) < 2:
+                            quota.record_game()
+                            quota.log_status()
                 game_state = event.get("state", {})
             elif etype == "gameState":
                 game_state = event
@@ -2475,82 +2479,114 @@ def is_own_daily_limit(exc: Exception) -> bool:
     return '"You played' in str(exc)
 
 
-# Lichess lets a bot send 200 challenges to bots a day.
+# Lichess lets a bot send 200 challenges to bots per 24 hours.
 MAX_CHALLENGES_PER_DAY = 198
-# Longest wait after Lichess refuses a challenge for too many requests.
-MAX_THROTTLE_SEC = 30 * 60
+# Longest wait after Lichess refuses a challenge for too many requests. Being
+# refused does not prolong its limits, so there is no reason to wait longer.
+MAX_THROTTLE_SEC = 5 * 60
+LIMIT_WINDOW_SEC = 24 * 60 * 60
 # A bot that ignored a challenge is asked again only after all others.
 SILENT_OPPONENT_SEC = 12 * 60 * 60
 
 
+class LimitWindow:
+    """Uses in the current 24 hours, which begin with the first use after the last 24."""
+
+    def __init__(self, start: float = 0.0, count: int = 0) -> None:
+        self.start = start
+        self.count = count
+
+    @property
+    def end(self) -> float:
+        return self.start + LIMIT_WINDOW_SEC
+
+    def used(self) -> int:
+        return self.count if time.time() < self.end else 0
+
+    def add(self) -> None:
+        if time.time() >= self.end:
+            self.start, self.count = time.time(), 0
+        self.count += 1
+
+
 class ChallengeQuota:
+    """Counts bot games and challenges in the same 24 hours as Lichess does.
+
+    Kept in a file, so that a restart does not forget a limit that was reached.
+    """
+
     def __init__(self, path: str, daily_limit: int, margin: int) -> None:
         self.path = Path(path)
         self.daily_limit = max(0, daily_limit)
         self.margin = max(0, margin)
-        self.day = dt.datetime.now(dt.timezone.utc).date().isoformat()
-        self.sent = 0
-        self.challenges = 0
+        self.games = LimitWindow()
+        self.challenges = LimitWindow()
+        self.refused_until = 0.0
         self._load()
 
     @property
     def stop_at(self) -> int:
-        if self.daily_limit <= 0:
-            return 0
         return max(0, self.daily_limit - self.margin)
 
-    def _rollover(self) -> None:
-        today = dt.datetime.now(dt.timezone.utc).date().isoformat()
-        if self.day != today:
-            self.day = today
-            self.sent = 0
-            self.challenges = 0
-            self.save()
-
     def _load(self) -> None:
-        if not self.path.exists():
-            return
         try:
             data = json.loads(self.path.read_text())
-        except Exception:
-            return
-        if data.get("day") == self.day:
-            self.sent = int(data.get("sent", 0) or 0)
-            self.challenges = int(data.get("challenges", 0) or 0)
+            games, challenges = (LimitWindow(float(data[k]["start"]), int(data[k]["count"])) for k in ("games", "challenges"))
+            self.refused_until = float(data["refused_until"])
+        except (OSError, ValueError, TypeError, KeyError):
+            return  # none yet, or damaged: Lichess says when a limit is reached
+        self.games, self.challenges = games, challenges
 
     def save(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.path.write_text(json.dumps({"day": self.day, "sent": self.sent, "challenges": self.challenges}, indent=2) + "\n")
+        data = {
+            "games": vars(self.games),
+            "challenges": vars(self.challenges),
+            "refused_until": self.refused_until,
+        }
+        self.path.write_text(json.dumps(data, indent=2) + "\n")
 
     def remaining(self) -> int:
-        self._rollover()
         if self.daily_limit <= 0:
             return 10**9
-        return max(0, self.stop_at - self.sent)
+        return max(0, self.stop_at - self.games.used())
 
-    def can_send(self) -> bool:
-        return self.remaining() > 0 and self.challenges < MAX_CHALLENGES_PER_DAY
+    def clears_at(self) -> float:
+        """When the next challenge can be sent; 0 if now."""
+        ends = [self.refused_until]
+        if self.remaining() == 0:  # with no game played, none is allowed at all
+            ends.append(self.games.end if self.games.used() else time.time() + LIMIT_WINDOW_SEC)
+        if self.challenges.used() >= MAX_CHALLENGES_PER_DAY:
+            ends.append(self.challenges.end)
+        return max(ends) if max(ends) > time.time() else 0.0
 
     def record_challenge(self) -> None:
-        self._rollover()
-        self.challenges += 1
+        self.challenges.add()
         self.save()
 
-    def record_attempt(self) -> None:
-        self._rollover()
-        self.sent += 1
+    def record_game(self) -> None:
+        self.games.add()
+        self.save()
+
+    def games_refused(self, seconds: int) -> None:
+        """Lichess says that the limit on games is reached and for how long."""
+        self.refused_until = time.time() + seconds
+        self.games = LimitWindow(self.refused_until - LIMIT_WINDOW_SEC, max(self.games.count, self.daily_limit))
         self.save()
 
     def log_status(self) -> None:
-        if self.daily_limit <= 0:
-            log("CHALLENGE", "local bot-vs-bot daily quota guard disabled", Color.YELLOW)
-            return
+        limit = f"/{self.stop_at}" if self.daily_limit > 0 else ""
+        since = f" since {utc_text(self.games.start)}" if self.games.used() else ""
         log(
             "CHALLENGE",
-            f"local bot-vs-bot quota {self.sent}/{self.stop_at} used for {self.day} UTC "
-            f"(server limit assumed {self.daily_limit}, margin {self.margin})",
+            f"{self.games.used()}{limit} bot games{since}, "
+            f"{self.challenges.used()}/{MAX_CHALLENGES_PER_DAY} challenges",
             Color.YELLOW,
         )
+
+
+def utc_text(when: float) -> str:
+    return dt.datetime.fromtimestamp(when, dt.timezone.utc).strftime("%d %b %H:%M UTC")
 
 
 def stop_after_current_game(path: str) -> bool:
@@ -2647,9 +2683,13 @@ def challenge_loop(
                 log("IDLE", f"challenge loop paused by {cfg.challenge_control_file}", Color.GREEN)
                 time.sleep(cfg.challenge_interval_sec)
                 continue
-            if not quota.can_send():
-                log("IDLE", f"local quota exhausted for {quota.day} UTC ({quota.sent} games, {quota.challenges} challenges); waiting", Color.GREEN)
-                time.sleep(cfg.challenge_interval_sec)
+            clears_at = quota.clears_at()
+            if clears_at:
+                if not pending_challenges:
+                    paused_until = clears_at + 1
+                    quota.log_status()
+                    log("IDLE", f"Lichess daily limit reached; next challenge at {utc_text(paused_until)}", Color.GREEN)
+                time.sleep(nap)
                 continue
             rating = own_strength(token, cfg)
             try:
@@ -2703,9 +2743,10 @@ def challenge_loop(
                     except Exception as exc:
                         state.release_reserved_slot(reservation_key)
                         cooldown = challenge_cooldown_seconds(exc)
+                        if cooldown is not None or "HTTP 429" not in str(exc):
+                            quota.record_challenge()  # Lichess counts these refusals too
                         if cooldown is not None and is_own_daily_limit(exc):
-                            paused_until = now + cooldown
-                            log("CHALLENGE", f"Lichess daily limit reached; no challenges for {cooldown // 60}m", Color.YELLOW)
+                            quota.games_refused(cooldown)
                             challenged = True
                             break
                         if cooldown is not None:

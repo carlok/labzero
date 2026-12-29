@@ -1253,8 +1253,8 @@ def test_quota_and_control_file(tmp_path):
 
     assert quota.stop_at == 90
     assert quota.remaining() == 90
-    quota.record_attempt()
-    assert json.loads(quota_path.read_text())["sent"] == 1
+    quota.record_game()
+    assert json.loads(quota_path.read_text())["games"]["count"] == 1
     assert quota.remaining() == 89
 
     control_path = tmp_path / "control.json"
@@ -1389,7 +1389,7 @@ def test_play_game_counts_quota_only_when_pending_bot_game_starts(monkeypatch, t
 
     bot.play_game("token", object(), "game1", "labzerobot0", cfg, state, quota)
 
-    assert quota.sent == 1
+    assert quota.games.used() == 1
     assert state.active_count() == 0
 
 
@@ -1595,11 +1595,11 @@ def test_silent_bots_are_given_up_soon_and_asked_last(monkeypatch, tmp_path):
     # Each new bot gets 30 s. Then only silent ones are left, asked oldest first and slowly.
     assert sent == [(0, "A"), (30, "B"), (60, "C"), (90, "A"), (270, "B"), (450, "C")]
     assert cancelled[:3] == ["a", "b", "c"]
-    assert quota.challenges == 6
+    assert quota.challenges.count == 6
     # Remembered after a restart.
     sent, _, quota = run_challenge_loop(monkeypatch, tmp_path, ["A", "B", "New"], 20)
     assert sent == [(0, "New")]
-    assert quota.challenges == 7
+    assert quota.challenges.count == 7
 
 
 def test_a_bot_that_plays_is_not_called_silent(monkeypatch, tmp_path):
@@ -1614,11 +1614,107 @@ def test_no_new_challenge_right_after_a_failed_cancel(monkeypatch, tmp_path):
     assert sent == [(0, "A"), (50, "B")]
 
 
-def test_daily_challenge_limit(monkeypatch, tmp_path):
-    day = bot.dt.datetime.now(bot.dt.timezone.utc).date().isoformat()
-    (tmp_path / "quota.json").write_text(json.dumps({"day": day, "sent": 5, "challenges": bot.MAX_CHALLENGES_PER_DAY}))
-    sent, _, _ = run_challenge_loop(monkeypatch, tmp_path, ["A"], 300)
-    assert sent == []
+DAY = bot.LIMIT_WINDOW_SEC
+
+
+def write_quota(tmp_path, games=(-2 * DAY, 9), challenges=(-2 * DAY, 9), refused_until=0):
+    """Each pair is the start of the 24 hours, in seconds from the fake clock's start, and the count."""
+    data = {k: {"start": 1_000_000 + start, "count": n} for k, (start, n) in (("games", games), ("challenges", challenges))}
+    (tmp_path / "quota.json").write_text(json.dumps({**data, "refused_until": refused_until}))
+
+
+@pytest.mark.parametrize(
+    "full", [{"games": (200 - DAY, 97)}, {"challenges": (200 - DAY, bot.MAX_CHALLENGES_PER_DAY)}]
+)
+def test_resumes_as_soon_as_the_24_hours_end(monkeypatch, tmp_path, full):
+    write_quota(tmp_path, **full)
+    sent, _, quota = run_challenge_loop(monkeypatch, tmp_path, ["A"], 220)
+    assert sent == [(210, "A")]  # the loop looks every 10 s
+    assert quota.challenges.count == 1
+    assert quota.challenges.start == 1_000_210  # the next 24 hours start now
+
+
+def test_restart_does_not_forget_a_refusal(monkeypatch, tmp_path):
+    clock = [1_000_000.0]
+    monkeypatch.setattr(bot.time, "time", lambda: clock[0])
+    path = str(tmp_path / "quota.json")
+    bot.ChallengeQuota(path, 100, 0).games_refused(5000)
+    for limit in (100, 0):  # with and without a limit of our own
+        quota = bot.ChallengeQuota(path, limit, 0)
+        clock[0] = 1_000_000.0
+        assert quota.clears_at() == 1_005_000
+        clock[0] = 1_005_000.0
+        assert quota.clears_at() == 0
+    quota = bot.ChallengeQuota(path, 100, 0)
+    quota.record_game()
+    assert (quota.games.start, quota.games.count) == (1_005_000, 1)
+
+
+def test_quota_window_does_not_end_at_midnight(monkeypatch, tmp_path):
+    clock = [1_000_000.0]
+    monkeypatch.setattr(bot.time, "time", lambda: clock[0])
+    quota = bot.ChallengeQuota(str(tmp_path / "quota.json"), 3, 0)
+    for _ in range(3):
+        assert quota.clears_at() == 0
+        quota.record_game()
+        clock[0] += 10 * 3600
+    # 20 hours were used, so 4 are left when the third game starts, whatever the date.
+    clock[0] -= 10 * 3600
+    assert quota.clears_at() - clock[0] == 4 * 3600
+
+
+@pytest.mark.parametrize("text", ["{not-json", "[]", '{"day": "2026-12-29", "sent": 36, "challenges": 60}'])
+def test_unreadable_or_old_quota_file_starts_afresh(tmp_path, text):
+    (tmp_path / "quota.json").write_text(text)
+    quota = bot.ChallengeQuota(str(tmp_path / "quota.json"), 100, 3)
+    assert (quota.remaining(), quota.challenges.used(), quota.clears_at()) == (97, 0, 0)
+
+
+def test_no_games_allowed_means_none(tmp_path):
+    assert bot.ChallengeQuota(str(tmp_path / "quota.json"), 10, 10).clears_at() > 0
+
+
+@pytest.mark.parametrize(
+    ("error", "counted"),
+    [
+        ('HTTP 429 {"error":"You played 100 games against other bots today","ratelimit":{"seconds":200}}', 1),
+        ('HTTP 429 {"error":"%s played 100 games against other bots today","ratelimit":{"seconds":200}}', 1),
+        ("HTTP 400 Bad Request", 1),
+        ("HTTP 429 Too Many Requests", 0),
+    ],
+)
+def test_refused_challenges_count_as_on_lichess(monkeypatch, tmp_path, error, counted):
+    cfg = make_config(tmp_path, max_challenge_attempts_per_cycle=1)
+    state = bot.RuntimeState()
+    quota = bot.ChallengeQuota(str(tmp_path / "quota.json"), 100, 3)
+    monkeypatch.setattr(bot, "own_strength", lambda token, cfg: 2000)
+    monkeypatch.setattr(bot, "online_bots", lambda token: [{"username": "A", "perfs": {"blitz": {"rating": 2000, "games": 99}}}])
+    monkeypatch.setattr(bot, "playing_users", lambda token, names: set())
+
+    def send(token, username, cfg):
+        raise bot.ApiError(error.replace("%s", username))
+
+    monkeypatch.setattr(bot, "send_challenge", send)
+    monkeypatch.setattr(bot.time, "sleep", lambda seconds: state.stop.set())
+    bot.challenge_loop("token", "self", cfg, state, quota)
+    assert quota.challenges.used() == counted
+
+
+@pytest.mark.parametrize(("moves", "counted"), [("", 1), ("e2e4", 1), ("e2e4 e7e5 g1f3", 0)])
+def test_accepted_bot_games_count_once(monkeypatch, tmp_path, moves, counted):
+    cfg = make_config(tmp_path)
+    state = bot.RuntimeState()
+    state.begin_game("game1", "starting")
+    quota = bot.ChallengeQuota(str(tmp_path / "quota.json"), 100, 3)
+    monkeypatch.setattr(bot, "maybe_chat", lambda *args, **kwargs: None)
+    players = {
+        "white": {"id": "labzerobot0", "name": "LabZeroBot0", "title": "BOT", "rating": 1500},
+        "black": {"id": "maia5", "name": "maia5", "title": "BOT", "rating": 1510},
+    }
+    events = [{"type": "gameFull", **players, "state": {"moves": moves, "status": "draw"}}]
+    monkeypatch.setattr(bot, "bot_game_stream", lambda token, game_id: iter(events))
+    bot.play_game("token", object(), "game1", "labzerobot0", cfg, state, quota)
+    assert quota.games.used() == counted
 
 
 def test_challenge_id_from_response_shapes():

@@ -299,12 +299,15 @@ also survives separate `run-local.sh --games ...` invocations.
 A game is aborted if the opponent has not made a first move after
 `first_move_timeout_sec` (default 60), so a silent opponent cannot block the bot.
 
-Lichess also enforces bot-vs-bot daily limits on your account. The API does not
-provide a "remaining games" endpoint, so the runner keeps a local UTC-day
-counter and stops outgoing bot challenges before the known 100/day ceiling. The
-local counter is incremented only when an outgoing challenged bot actually starts
-a bot game. The default `100` with margin `10` stops at 90 counted bot games for
-the UTC day.
+Lichess lets a bot play 100 games against bots and send 200 challenges to bots per
+24 hours. Each limit has its own 24 hours, which begin with the first game or
+challenge after the last 24 hours ended, not at midnight. Being refused does not
+prolong them, but a refusal because of the 100 games uses up one of the 200
+challenges. `challenge_quota_file` counts both in the same way and survives restarts.
+At `max_bot_challenges_per_day` minus `bot_challenge_quota_margin` games, or 198
+challenges, the bot stops challenging and goes on seconds after the 24 hours end. If
+Lichess refuses earlier and says for how long, the bot waits exactly that long. The
+default `100` with margin `10` leaves ten games a day for other uses; `0` uses all.
 
 To stop `--challenge-loop` cleanly after the current game, create or edit the
 control file:
