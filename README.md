@@ -20,14 +20,16 @@ human. Changes are tested in matches before they are kept, and the ideas that fa
 
 ## Strength
 
-On Lichess the bot has a blitz rating of about 2670 (29 December 2026, nearly all games
-against other bots, still rising). Version 0.7.0 was level with Stockfish limited to 3190.
+On Lichess the bot has a blitz rating of about 2700 (29 December 2026, nearly all games
+against other bots, still rising). Version 0.8.0 scored 74% in 160 games against
+Stockfish limited to 3190; version 0.7.0 was level with it.
 What these numbers mean, and how they were measured: [How strong is LabZero?](docs/strength.md)
 
 ## Download
 
-Programs for macOS (Apple Silicon) and Linux (x86-64) are on the
-[releases page](https://github.com/carlok/labzero/releases). LabZero has no board of its
+Programs for Windows and Linux (x86-64) and for macOS (Apple Silicon) are on the
+[releases page](https://github.com/carlok/labzero/releases). On Windows and Linux take
+the `avx2` file if your processor is from about 2015 or later: it is faster. LabZero has no board of its
 own: add it to a chess program such as Banksia or Cute Chess. The
 [user manual](docs/guides/user_manual.md) explains how.
 

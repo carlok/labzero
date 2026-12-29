@@ -134,3 +134,12 @@ handicap built into the node counts, 1,500 games per row:
 | 52,600 vs 60,000 | 52.6% | +18 [+6, +30] |
 
 The 512-wide network is now the embedded one.
+
+## Version 0.8.0 (29 December)
+
+One thread each, thinking only on their own time.
+
+| Match | Setting | Games | Wins, draws, losses | Score | Elo |
+|-------|---------|------:|---------------------|------:|-----|
+| 0.8.0 vs 0.7.0 | 1.5 s + 15 ms | 1000 | 543, 359, 98 | 72.2% | +166 [+150, +184] |
+| 0.8.0 vs Stockfish, `UCI_Elo` 3190 | 60 s + 0.5 s | 160 | 86, 65, 9 | 74.0% | +182 [+146, +222] |

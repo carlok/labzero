@@ -11,7 +11,7 @@ against other bots, on a small server with two cores.
 
 | Date | Blitz rating | Rated games | Engine |
 |------|-------------:|------------:|--------|
-| 29 December 2026 | 2667 ± 90 | 238 | several versions; since that day the one after 0.7.0 with the 512-wide network |
+| 29 December 2026 | 2698 ± 90 | 270 | several versions; 0.8.0 since that afternoon, when the rating was 2639 |
 
 The range is two of Lichess's rating deviations (45). Most of these games were played by
 weaker versions, and the rating was still rising. The bot also uses an opening book,
@@ -23,6 +23,7 @@ Stockfish can limit itself to a given rating (`UCI_Elo`), 3190 at most.
 
 | Version | Time | Games | Score | Difference |
 |---------|------|------:|------:|------------|
+| 0.8.0 | 60 s per game + 0.5 s per move | 160 | 74.0% | +182 Elo [+146, +222] |
 | 0.7.0 | 50 ms per move | 160 | 47.8% | −15 Elo [−59, +28] |
 | 0.6.3 | 50 ms per move | 20 | 0% | no win or draw |
 
@@ -34,6 +35,7 @@ opponents.
 | Change | Games | Gain |
 |--------|------:|------|
 | 0.6.3 → 0.7.0 (rebuilt engine, own network) | 30 | 28 wins, 2 draws |
+| 0.7.0 → 0.8.0 (all changes below) | 1,000 | +166 Elo [+150, +184] |
 | 0.7.0 → network with 512 instead of 256 neurons, more training data | 1,000 | +116 Elo [+101, +132] |
 | → second thread keeps what it learned (two threads) | 1,500 | +11 Elo [+1, +22] |
 | → large memory pages (Linux) | 1,200 | +12 Elo [−0, +25] |

@@ -51,6 +51,18 @@ one a little, so this check cannot replace the match.
 
 Newest first.
 
+### 29 December 2026: version 0.8.0
+
+Old version: 0.7.0. This covers the two steps below together and a faster search in
+between; the engine plays the same moves as commit 0ec21cc.
+
+- **Laboratory:** +166 Elo [+150, +184], 72.2% of 1,000 games (543 wins, 359 draws, 98
+  losses). Passed.
+- **Against another engine:** 74.0% of 160 games against Stockfish limited to 3190
+  ([details](match_results_2026-12.md#version-080-29-december)).
+- **Real games:** not repeated for the release; both steps passed on their own, below.
+- **On Lichess afterwards:** see the next entry.
+
 ### 29 December 2026: faster and with a better second thread (commit 0ec21cc)
 
 Old version: 512-wide network (commit 8a3158b, below). Two changes: the second
@@ -69,7 +81,8 @@ pages where the server offers them.
   in 98%; new clearly better in 28 positions, old in 9. Serious mistakes 121 → 108. It
   is better or equal in every group of positions. This check uses one thread, so it
   shows only the gain from speed.
-- **On Lichess afterwards:** not yet known. Rating before: 2639.
+- **On Lichess afterwards:** not yet known: about 100 games are needed. Rating before:
+  2639.
 
 ### 29 December 2026: 512-wide network (commit 8a3158b)
 
