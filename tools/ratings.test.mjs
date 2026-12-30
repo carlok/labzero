@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { highest, joined, newer, record, step } from "../site/rating.js";
+import { highest, joined, newer, record, step, upTo } from "../site/rating.js";
 
 const bot = { user: { name: "LabZeroBot0", id: "labzerobot0" }, rating: 2700, ratingDiff: 6 };
 const other = { user: { name: "Other", id: "other" }, rating: 2800, ratingDiff: -5 };
@@ -45,4 +45,22 @@ test("a game that Lichess has counted but not listed is a point with the rating 
 test("the highest rating leaves out the provisional ones of the first days", () => {
   assert.equal(highest([stored("a", 3018, "2026-06-27"), stored("b", 2767), stored("c", 2753)]), 2767);
   assert.equal(highest([stored("a", 2767), [null, Date.parse("2026-12-31") / 1000, 2770]]), 2770);
+});
+test("the chart ends at the number beside it from the moment that changes", () => {
+  const known = [stored("a", 2743), stored("b", 2750)];
+  const short = (games) => games.map(([id, , rating]) => [id, rating]);
+  const players = { white: { ...bot, rating: 2750, ratingDiff: 3 }, black: other };
+  const ended = game({ id: "c", rated: true, perf: "blitz", players });
+  assert.deepEqual(short(upTo(known, 2753, 3, ended)), [["a", 2743], ["b", 2750], ["c", 2753]], "the game that has just ended");
+  assert.equal(upTo(known, 2750, 3), known, "nothing has changed");
+  assert.deepEqual(short(upTo(known, 2753, 3)), [["a", 2743], ["b", 2750], [null, 2753]], "only the number is known");
+  assert.deepEqual(short(upTo(upTo(known, 2753, 3), 2751, 4)).slice(2), [[null, 2751]], "there is one such point at most");
+  assert.deepEqual(short(upTo(known, 2753, 9, ended)).slice(2), [[null, 2753]], "with games missing before it, the list has to come first");
+  const running = game({ id: "d", rated: true, perf: "blitz", players: { white: { ...bot, rating: 2750, ratingDiff: undefined }, black: { ...other, ratingDiff: undefined } } });
+  assert.equal(upTo(known, 2750, 3, running), known, "a game that goes on adds nothing");
+  assert.deepEqual(short(upTo(upTo(known, 2753, 3), 2753, 3, ended)).slice(2), [["c", 2753]], "the game takes the place of the point without one");
+  const same = game({ id: "e", rated: true, perf: "blitz", players: { white: { ...bot, rating: 2750, ratingDiff: 0 }, black: other } });
+  assert.deepEqual(short(upTo(known, 2750, 3, same)).slice(2), [["e", 2750]], "a game that leaves the rating as it was");
+  const done = upTo(known, 2753, 3, ended);
+  assert.equal(upTo(done, 2753, 4, ended), done, "a game is not added twice");
 });

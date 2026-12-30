@@ -200,10 +200,22 @@ for (const [id, wanted, address] of [["flat", false, "?board=2d"], ["deep", true
 // LabZero's rating is on the page twice: beside its name and as a figure further down.
 // Both always show the same number, the newest one.
 let colour = "White";
-function setElo(n) {
-  $("rating").textContent = n;
+// The number, the board and the end of the chart change together. `ended` is the last message
+// of the game that has changed the rating.
+let elo = 0;
+function setElo(n, ended) {
+  $("rating").textContent = elo = n;
   $("own").querySelector("span").textContent = `${colour}, ${n}`;
+  chart.then((drawn) => {
+    if (!drawn) return;
+    drawn.end(n, counted + 1, ended);
+    peak(drawn);
+    if (counted) atLeast(drawn.games());
+  });
 }
+const setGames = (n, when = "Today, after") => { $("rating-note").textContent = `${when} ${n.toLocaleString("en")} rated 3+2 games, nearly all against other bots.`; };
+// The page knows of `n` games, so an answer from Lichess with fewer is an old one.
+const atLeast = (n) => { if (n > expected) setGames(expected = n); };
 
 const clock = (s) => Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
 function players(game) {
@@ -221,7 +233,7 @@ function players(game) {
   }
   // Lichess gives the rating before the game and, at the end, the points won or lost.
   const own = ownBlack ? black : white;
-  if (game.perf === "blitz") setElo(own.rating + (own.ratingDiff ?? 0));
+  if (game.perf === "blitz") setElo(own.rating + (own.ratingDiff ?? 0), game);
   else $("own").querySelector("span").textContent = `${colour}, ${own.rating} in ${game.perf}`;
   bar(able && (game.variant?.key ?? "standard") === "standard");  // it starts from the usual position
   $("game-link").href = "https://lichess.org/" + game.id;
@@ -326,7 +338,7 @@ new IntersectionObserver(([entry]) => { seen = entry.isIntersecting; if (seen) l
 // move, three moves late: https://lichess.org/api#tag/Games/operation/streamGame
 const SILENCE = 240;  // seconds; longer than anybody may think in these games
 let shown = false;
-async function follow(id, signal) {
+async function follow(id, signal, playing) {
   const answer = await fetch("https://lichess.org/api/stream/game/" + id, { signal });
   if (!answer.ok) throw new Error(answer.status);
   const reader = answer.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -353,6 +365,7 @@ async function follow(id, signal) {
       }
       over = Boolean(news.status) && !/created|started/.test(news.status.name);
       if (over) ended = news;
+      if (over && playing && counted && news.rated && news.perf === "blitz" && news.players?.white.ratingDiff !== undefined) atLeast(counted + 1);
       if (over && live) react({ "LabZero won.": "happy", "LabZero lost.": "sad", "It ended in a draw.": "even" }[result(news)] ?? "", 180);
       $("h-game").textContent = over ? "The last game" : "Playing now";
       $("game-text").textContent = over ? result(news) : "Live, 3 moves behind";
@@ -384,7 +397,13 @@ const ask = (path) => inTurn(async () => {
 const chart = import("./rating.js").then(({ start }) => start($("ratings"))).catch((e) => console.info("No rating chart:", e.message));
 
 const peak = (drawn) => { if (drawn) $("highest").textContent = `, highest so far ${drawn.highest()}`; };
-chart.then(peak);
+chart.then((drawn) => {
+  peak(drawn);
+  if (!drawn || elo) return;
+  // Until Lichess answers, the number is the end of the chart.
+  setElo(drawn.latest());
+  setGames(drawn.games(), "After");
+});
 
 // The rating, the number of games and the chart. They are asked for when the page opens or
 // is looked at again, when a game begins or ends, and every two minutes. After a game Lichess
@@ -402,7 +421,7 @@ async function refresh(tries = 0) {
     if (blitz.games >= expected || tries >= PAUSES.length) {
       counted = expected = blitz.games;
       setElo(blitz.rating);
-      $("rating-note").textContent = `Today, after ${blitz.games.toLocaleString("en")} rated 3+2 games, nearly all against other bots.`;
+      setGames(blitz.games);
       const drawn = await chart;
       complete = !drawn || await inTurn(() => drawn.update(blitz.games, blitz.rating, ended));
       peak(drawn);
@@ -459,8 +478,7 @@ async function lichess() {
         stream = new AbortController();
         if (current && id !== current) refresh();
         current = id;
-        if (await follow(id, stream.signal)) {
-          if (now.playing) expected = counted + 1;
+        if (await follow(id, stream.signal, now.playing)) {
           finished = id;
           $("live-text").textContent = "The bot is online and waiting for a game.";
           $("watch").hidden = true;

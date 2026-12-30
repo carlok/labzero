@@ -26,6 +26,15 @@ export function joined(games, more, total, rating) {
   return all.length < total ? [...all, [null, Math.floor(Date.now() / 1000), rating]] : all;
 }
 
+// `games`, ending at `rating`: the number beside the chart, which the live game changes before
+// Lichess counts the game. `ended` is the game's last message. If the game is number `total`
+// and no other is missing, it becomes the last point, otherwise there is only the rating.
+export function upTo(games, rating, total, ended) {
+  const known = games.filter(([id]) => id), more = fits(known, total, ended) ? [record(ended)] : [];
+  return more.length || games.at(-1)[2] !== rating ? joined(known, more, known.length + 1, rating) : games;
+}
+const fits = (known, total, ended) => total === known.length + 1 && ended?.rated && ended.perf === "blitz" && counted(ended) && ended.createdAt / 1000 > known.at(-1)[1] + 1;
+
 // The rating of the first 38 games was provisional. The chart begins after them, and
 // Lichess does not count them for the highest rating either.
 const SETTLED = Date.parse("2026-06-28T10:36Z") / 1000;
@@ -196,26 +205,33 @@ export async function start(root) {
   new ResizeObserver(draw).observe(graph);
   draw();
 
+  const change = (next) => {
+    const newest = picked >= games.length - 1;
+    games = next;
+    picked = newest ? games.length - 1 : Math.min(picked, games.length - 1);
+    table();
+    show(recent);
+  };
+  const end = (rating, total, ended) => {
+    const next = upTo(games, rating, total, ended);
+    if (next !== games) change(next);
+  };
+
   return {
     highest: () => highest(games),
+    latest: () => games.at(-1)[2],
+    games: () => games.filter(([id]) => id).length,
+    // Called whenever the number beside the chart changes, see upTo.
+    end,
     // Called with the number of games that Lichess counts and the rating after them. Tells
-    // whether the chart has them all. If only the game the page has just shown is missing,
-    // `ended` is its last message, with all we need.
+    // whether the chart has them all.
     async update(total, rating, ended) {
+      end(rating, total, ended);
       const known = games.filter(([id]) => id);
       if (asking || known.length >= total) return known.length >= total;
       asking = true;
-      const grow = (more) => {
-        const newest = picked === games.length - 1;
-        games = joined(games, more, total, rating);
-        if (newest) picked = games.length - 1;
-        table();
-        show(recent);
-      };
       try {
-        const last = known.at(-1)[1];
-        const enough = total === known.length + 1 && ended?.rated && ended.perf === "blitz" && counted(ended) && ended.createdAt / 1000 > last + 1;
-        grow(enough ? [record(ended)] : await newer(last).catch((e) => { grow([]); throw e; }));
+        change(joined(games, await newer(known.at(-1)[1]), total, rating));
         return games.length >= total && Boolean(games.at(-1)[0]);
       } finally {
         asking = false;
