@@ -1,0 +1,13 @@
+[package]
+name = "labzero-web"
+version = "0.8.0"
+edition = "2021"
+description = "LabZero for web pages: explains a move"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+labzero = { path = "../engine" }

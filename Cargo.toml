@@ -2,6 +2,7 @@
 members = [
     "engine",
     "tools",
+    "web",
     "verifier/rust/cozy_crosscheck",
     "verifier/rust/shakmaty_crosscheck",
 ]

@@ -3,7 +3,6 @@
 
 use crate::tune::{ClockHard, ClockInc, ClockMoves};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
-use std::time::Instant;
 
 #[derive(Clone, Debug, Default)]
 pub struct TimeControl {
@@ -23,9 +22,38 @@ pub struct TimeControl {
     pub bank_ms: Option<u64>,
 }
 
+/// Time since the program started. A web page has no clock for us, so there it
+/// always reads zero and searches are limited by nodes instead.
+#[cfg(not(target_arch = "wasm32"))]
+struct Epoch(std::time::Instant);
+#[cfg(target_arch = "wasm32")]
+struct Epoch;
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Epoch {
+    fn start() -> Self {
+        Self(std::time::Instant::now())
+    }
+
+    fn micros(&self) -> u64 {
+        self.0.elapsed().as_micros() as u64
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+impl Epoch {
+    fn start() -> Self {
+        Self
+    }
+
+    fn micros(&self) -> u64 {
+        0
+    }
+}
+
 /// Cross-thread signals for one engine process.
 pub struct Signals {
-    epoch: Instant,
+    epoch: Epoch,
     start_us: AtomicU64,
     pub stop: AtomicBool,
     pub pondering: AtomicBool,
@@ -34,7 +62,7 @@ pub struct Signals {
 impl Default for Signals {
     fn default() -> Self {
         Self {
-            epoch: Instant::now(),
+            epoch: Epoch::start(),
             start_us: AtomicU64::new(0),
             stop: AtomicBool::new(false),
             pondering: AtomicBool::new(false),
@@ -57,12 +85,14 @@ impl Signals {
     }
 
     fn restart_clock(&self) {
-        self.start_us
-            .store(self.epoch.elapsed().as_micros() as u64, Relaxed);
+        self.start_us.store(self.epoch.micros(), Relaxed);
     }
 
     pub fn elapsed_ms(&self) -> u64 {
-        (self.epoch.elapsed().as_micros() as u64).saturating_sub(self.start_us.load(Relaxed)) / 1000
+        self.epoch
+            .micros()
+            .saturating_sub(self.start_us.load(Relaxed))
+            / 1000
     }
 }
 

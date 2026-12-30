@@ -130,6 +130,15 @@ impl Board {
         self.is_square_attacked(king, color.opposite())
     }
 
+    /// One king each, and the side that just moved is not in check. Positions from outside
+    /// (a web page, an assistant) may be anything.
+    pub fn is_playable(&self) -> bool {
+        [5, 11]
+            .iter()
+            .all(|&king| self.pieces[king].count_ones() == 1)
+            && !self.in_check(self.stm.opposite())
+    }
+
     pub fn make_move(&mut self, mv: Move) -> Undo {
         crate::make_unmake::make_move(self, mv)
     }

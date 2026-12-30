@@ -20,7 +20,7 @@ use crate::tt::TranspositionTable;
 const DEFAULT_HASH_MB: usize = 64;
 const MAX_HASH_MB: usize = 4096;
 const MAX_THREADS: usize = 64;
-const SEARCH_STACK: usize = 16 << 20;
+pub const SEARCH_STACK: usize = 16 << 20;
 
 struct Engine {
     board: Board,
@@ -89,6 +89,10 @@ impl Engine {
             "go" => {
                 self.halt();
                 self.go(parse_go(rest));
+            }
+            "why" => {
+                self.halt();
+                self.why(rest);
             }
             "stop" => self.halt(),
             "ponderhit" => self.signals.ponderhit(),
@@ -222,6 +226,48 @@ impl Engine {
     }
 }
 
+impl Engine {
+    /// `why [json] [nodes <n>] [<move>]`: explain the best move, or the given one.
+    /// Not part of UCI. Always ends with `why end`, also when stopped.
+    fn why(&mut self, rest: &str) {
+        let mut words = rest.split_whitespace();
+        let (mut json, mut nodes, mut mv) = (false, crate::why::DEFAULT_NODES, None);
+        while let Some(w) = words.next() {
+            match w {
+                "json" => json = true,
+                "nodes" => nodes = words.next().and_then(|n| n.parse().ok()).unwrap_or(nodes),
+                _ => match crate::why::read_move(&self.board, w) {
+                    Some(m) => mv = Some(m),
+                    None => {
+                        say(&format!("why error illegal move {w}"));
+                        say("why end");
+                        return;
+                    }
+                },
+            }
+        }
+        self.signals.begin(false);
+        let board = self.board.clone();
+        let signals = Arc::clone(&self.signals);
+        let worker = thread::Builder::new()
+            .stack_size(SEARCH_STACK)
+            .spawn(move || {
+                if let Some(answer) = crate::why::explain(&board, mv, nodes, &[], &signals) {
+                    if json {
+                        say(&format!("why json {}", answer.json()));
+                    } else {
+                        for line in answer.text() {
+                            say(&format!("why {line}"));
+                        }
+                    }
+                }
+                say("why end");
+            })
+            .expect("spawn search");
+        self.worker = Some(worker);
+    }
+}
+
 fn print_info(i: &SearchInfo) {
     let pv: Vec<String> = i.pv.iter().map(|m| m.to_uci()).collect();
     say(&format!(
@@ -236,7 +282,8 @@ fn print_info(i: &SearchInfo) {
     ));
 }
 
-fn parse_position(rest: &str) -> Result<Board, String> {
+/// The argument of the `position` command.
+pub fn parse_position(rest: &str) -> Result<Board, String> {
     let (setup, moves) = match rest.split_once("moves") {
         Some((s, m)) => (s.trim(), m),
         None => (rest.trim(), ""),

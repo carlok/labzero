@@ -39,5 +39,15 @@ fn main() {
         return;
     }
 
+    if args.len() >= 2 && args[1] == "mcp" {
+        // labzero mcp   -> answers AI assistants (docs/why.md).
+        labzero::magic::init();
+        let serve = || labzero::mcp::run(std::io::stdin().lock(), std::io::stdout().lock());
+        let worker = std::thread::Builder::new().stack_size(uci::SEARCH_STACK);
+        let done = worker.spawn(serve).expect("spawn server").join();
+        done.expect("server").expect("stdin and stdout");
+        return;
+    }
+
     uci::run_uci_loop();
 }
