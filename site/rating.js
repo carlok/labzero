@@ -1,0 +1,199 @@
+// The bot's Lichess rating, one step per game. Lichess's own chart has one point per day.
+// Past games come from ratings.json, which tools/ratings.mjs renews with the code below;
+// the page asks Lichess only for the games after those.
+
+const BOT = "labzerobot0";
+// First game with it, name. Add a line for every new version the bot plays with.
+const VERSIONS = [["2026-12-28T00:00Z", "rebuilt engine"], ["2026-12-29T12:49Z", "0.8.0"]];
+const LAST = 100;
+
+// A game as stored: id, start in seconds, rating after it, points, colour, opponent, their rating.
+export function record({ id, createdAt, winner, players }) {
+  const own = players.white.user?.id === BOT ? "white" : "black";
+  const { rating, ratingDiff } = players[own], them = players[own === "white" ? "black" : "white"];
+  const points = winner ? Number(winner === own) : .5;
+  return [id, Math.floor(createdAt / 1000), rating + ratingDiff, points, own[0], them.user?.name ?? "Anonymous", them.rating];
+}
+
+// Lichess did not count a few games for the rating. They have no change stored, not even 0,
+// and are missing from its own number of games as well.
+const counted = ({ players }) => players.white.ratingDiff !== undefined || players.black.ratingDiff !== undefined;
+
+export async function newer(seconds) {
+  const query = `rated=true&perfType=blitz&moves=false&tags=false&since=${(seconds + 1) * 1000}`;
+  const answer = await fetch(`https://lichess.org/api/games/user/${BOT}?${query}`, { headers: { Accept: "application/x-ndjson" } });
+  if (!answer.ok) throw new Error(answer.status);
+  return (await answer.text()).split("\n").filter(Boolean).map((line) => JSON.parse(line)).filter(counted).map(record).reverse();
+}
+
+// The smallest of 1, 2, 5, 10, 20, 50 … that is at least `least`.
+export const step = (least) => {
+  const ten = 10 ** Math.floor(Math.log10(Math.max(1, least)));
+  return ten * [1, 2, 5, 10].find((n) => n * ten >= least);
+};
+
+export async function start(root) {
+  const $ = (name) => root.querySelector(name);
+  const svg = $("svg"), graph = $(".graph"), slider = $("input"), [all, last] = root.querySelectorAll(".switch button");
+  const answer = await fetch("ratings.json");
+  if (!answer.ok) throw new Error(answer.status);
+  const games = await answer.json();
+  let from = 0, picked = games.length - 1, held = false, asking = false, place;
+
+  const add = (tag, attributes, text) => {
+    const e = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [name, value] of Object.entries(attributes)) e.setAttribute(name, value);
+    if (text !== undefined) e.textContent = text;
+    return svg.appendChild(e);
+  };
+  const day = (game, options = { day: "numeric", month: "long", year: "numeric" }) => new Date(1000 * game[1]).toLocaleDateString("en-GB", options);
+
+  function draw() {
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+    const width = graph.clientWidth, height = graph.clientHeight, end = games.length - 1;
+    if (!width) return;
+    const left = 2.8 * rem, right = width - 3.3 * rem, top = 1.7 * rem, bottom = height - 3.2 * rem;
+    const ratings = games.slice(from).map((game) => game[2]);
+    const low = Math.min(...ratings), high = Math.max(...ratings), tick = step((high - low) / 5);
+    const spare = Math.max(2, .05 * (high - low)), floor = low - spare, roof = high + spare;
+    const x = (i) => left + ((right - left) * (i - from)) / Math.max(1, end - from);
+    const y = (rating) => bottom - ((bottom - top) * (rating - floor)) / (roof - floor);
+    svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+    svg.replaceChildren();
+
+    for (let r = Math.ceil(floor / tick) * tick; r <= roof; r += tick) {
+      add("path", { class: "grid", d: `M${left} ${y(r)}H${right}` });
+      add("text", { x: left - .5 * rem, y: y(r), class: "side" }, r);
+    }
+    const first = add("text", { x: left, y: bottom + 1.2 * rem }, `Game ${from + 1}`).getComputedTextLength();
+    const every = step((4 * rem * (end - from)) / (right - left));
+    for (let n = Math.ceil((from + 1) / every) * every; n <= end + 1; n += every) {
+      if (x(n - 1) - left > first + 1.5 * rem) add("text", { x: x(n - 1), y: bottom + 1.2 * rem, class: "below" }, n);
+    }
+
+    // Under the axis: the days, each as wide as its games. Months, if the days are too narrow.
+    const label = (unit) => (game) => day(game, unit === "day" ? { day: "numeric", month: "short" } : { month: "short", year: "numeric" });
+    const spans = (name) => {
+      const found = [];
+      for (let i = from; i <= end; i++) {
+        const text = name(games[i]);
+        if (found.at(-1)?.text !== text) found.push({ text, first: i });
+        found.at(-1).last = i;
+      }
+      return found;
+    };
+    const wide = ({ first, last }) => x(last) - x(first) > 3.2 * rem;
+    const days = spans(label("day"));
+    const labelled = days.filter(wide).reduce((n, { first, last }) => n + last - first + 1, 0);
+    for (const span of labelled > (end - from) / 3 ? days : spans(label("month"))) {
+      const a = x(Math.max(from, span.first - .5)), b = x(Math.min(end, span.last + .5));
+      add("path", { class: "day", d: `M${a + .5} ${bottom + 1.75 * rem}H${Math.max(a + 1, b - .5)}` });
+      if (wide(span)) add("text", { x: (a + b) / 2, y: bottom + 2.75 * rem, class: "below" }, span.text);
+    }
+
+    // The versions, newest first: the name right of its line, or left of it if there is no room.
+    let limit = width;
+    for (const [since, name] of [...VERSIONS].reverse()) {
+      const i = games.findIndex((game) => game[1] >= Date.parse(since) / 1000);
+      if (i < from || i < 1) continue;
+      const line = x(i - .5);
+      add("path", { class: "version", d: `M${line} ${.3 * rem}V${bottom}` });
+      const text = add("text", { x: line + .35 * rem, y: .95 * rem }, name), room = text.getComputedTextLength() + .7 * rem;
+      if (line + room > limit) {
+        text.setAttribute("x", line - .35 * rem);
+        text.setAttribute("class", "side top");
+        if (line - room < 0) text.remove();
+      }
+      limit = line;
+    }
+
+    add("path", { class: "line", d: "M" + ratings.map((r, i) => `${x(from + i).toFixed(1)} ${y(r).toFixed(1)}`).join("L") });
+    add("text", { x: x(end) + .6 * rem, y: y(games[end][2]), class: "now" }, games[end][2]);
+    const cross = add("path", { class: "cross" }), dot = add("circle", { class: "dot-now", r: .32 * rem });
+    place = {
+      index: (px) => Math.min(end, Math.max(from, Math.round(from + ((px - left) / (right - left)) * (end - from)))),
+      mark: (i) => {
+        cross.setAttribute("d", `M${x(i)} ${top}V${bottom}`);
+        dot.setAttribute("cx", x(i));
+        dot.setAttribute("cy", y(games[i][2]));
+      },
+    };
+    slider.min = from + 1;
+    slider.max = end + 1;
+    pick(Math.max(from, picked));
+  }
+
+  function pick(i) {
+    picked = i;
+    const [id, , rating, points, colour, opponent, theirs] = games[i];
+    const change = i ? rating - games[i - 1][2] : 0;
+    const result = ["loss", "draw", "win"][2 * points];
+    const text = `after game ${i + 1}, ${day(games[i])}: a ${result} with ${colour === "w" ? "White" : "Black"} against ${opponent} (${theirs}), ${change > 0 ? "+" : change < 0 ? "−" : "±"}${Math.abs(change)}.`;
+    $(".picked b").textContent = rating;
+    $(".picked span").textContent = text;
+    $(".picked a").href = "https://lichess.org/" + id + (colour === "b" ? "/black" : "");
+    slider.value = i + 1;
+    slider.setAttribute("aria-valuetext", `${rating} ${text}`);
+    place.mark(i);
+  }
+
+  function table() {
+    const rows = new Map();
+    for (const game of games) {
+      const key = day(game), row = rows.get(key) ?? rows.set(key, { games: 0, won: 0, drawn: 0, lost: 0 }).get(key);
+      row.games++;
+      row[["lost", "drawn", "won"][2 * game[3]]]++;
+      row.rating = game[2];
+    }
+    $("tbody").replaceChildren(...[...rows].reverse().map(([key, row]) => {
+      const tr = document.createElement("tr");
+      tr.append(...[key, row.games, `${row.won}, ${row.drawn}, ${row.lost}`, row.rating].map((value) => Object.assign(document.createElement("td"), { textContent: value })));
+      return tr;
+    }));
+  }
+
+  const show = (first) => {
+    from = Math.max(0, first);
+    all.setAttribute("aria-pressed", String(!first));
+    last.setAttribute("aria-pressed", String(Boolean(first)));
+    draw();
+  };
+  all.addEventListener("click", () => show(0));
+  last.addEventListener("click", () => show(games.length - LAST));
+  if (games.length <= LAST) all.parentElement.hidden = true;
+
+  // A click keeps the game, so that the mouse can go to the link without changing it.
+  const point = (event) => pick(place.index(event.clientX - graph.getBoundingClientRect().left));
+  graph.addEventListener("pointerenter", () => { held = false; });
+  graph.addEventListener("pointermove", (event) => { if (!held) point(event); });
+  graph.addEventListener("pointerdown", point);
+  graph.addEventListener("click", () => { held = true; });
+  slider.addEventListener("input", () => pick(slider.value - 1));
+
+  root.hidden = false;
+  table();
+  new ResizeObserver(draw).observe(graph);
+  draw();
+
+  return {
+    // Called when the page has a new rating.
+    async update() {
+      if (asking) return;
+      asking = true;
+      try {
+        const more = await newer(games.at(-1)[1]);
+        if (!more.length) return;
+        const newest = picked === games.length - 1;
+        games.push(...more);
+        if (newest) picked = games.length - 1;
+        if (from) from = Math.max(0, games.length - LAST);
+        table();
+        draw();
+      } catch (e) {
+        console.info("No newer games for the chart:", e.message);
+      } finally {
+        asking = false;
+      }
+    },
+  };
+}

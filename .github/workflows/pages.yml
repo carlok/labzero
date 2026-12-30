@@ -4,7 +4,9 @@ name: Project page
 on:
   push:
     branches: [main]
-    paths: ["site/**", "tools/mascot/**", ".github/workflows/pages.yml"]
+    paths: ["site/**", "tools/mascot/**", "tools/ratings*", ".github/workflows/pages.yml"]
+  schedule: # once a day, for the newest games in the rating chart
+    - cron: "23 4 * * *"
   workflow_dispatch:
 
 permissions:
@@ -23,6 +25,9 @@ jobs:
       - run: npm ci && npm run build
         working-directory: tools/mascot
       - run: git diff --exit-code --stat site/mascot
+      - run: node --test tools/ratings.test.mjs
+      # Without an answer from Lichess the page is published with the games it has.
+      - run: node tools/ratings.mjs || git checkout site/ratings.json
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site

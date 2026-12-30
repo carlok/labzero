@@ -372,10 +372,12 @@ const ask = async (path) => {
   if (!answer.ok) throw new Error(answer.status);
   return answer.json();
 };
+const chart = import("./rating.js").then(({ start }) => start($("ratings"))).catch((e) => console.info("No rating chart:", e.message));
 async function rating() {
   const blitz = (await ask("user/LabZeroBot0")).perfs.blitz;
   setElo(blitz.rating);
   $("rating-note").textContent = `Today, after ${blitz.games.toLocaleString("en")} rated 3+2 games, nearly all against other bots.`;
+  chart.then((c) => c?.update());
 }
 let stream = new AbortController();
 let paused = false;
