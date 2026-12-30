@@ -10,6 +10,11 @@ Stockfish is only the judge; nothing from it goes into LabZero.
     scripts/check-reasons.py --engine target/release/labzero --out reasons.json
 
 One of the release checks in docs/results/release_checks.md.
+
+Explanations from elsewhere, such as another engine or a language model, can take the
+same exam (format in docs/why.md):
+
+    scripts/check-reasons.py --answers theirs.json
 """
 
 from __future__ import annotations
@@ -53,8 +58,8 @@ NAMES = {
 class Judge:
     """One LabZero and one Stockfish, used by one thread."""
 
-    def __init__(self, engine: str, stockfish: str, nodes: int) -> None:
-        self.labzero = subprocess.Popen([engine], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    def __init__(self, engine: str | None, stockfish: str, nodes: int) -> None:
+        self.labzero = engine and subprocess.Popen([engine], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
         self.stockfish = chess.engine.SimpleEngine.popen_uci(stockfish)
         self.stockfish.configure({"Threads": 1, "Hash": 64, "UCI_ShowWDL": True})
         self.nodes = nodes
@@ -100,7 +105,8 @@ class Judge:
 
     def close(self) -> None:
         self.stockfish.quit()
-        self.labzero.communicate("quit\n", timeout=10)
+        if self.labzero:
+            self.labzero.communicate("quit\n", timeout=10)
 
 
 def after(fen: str, line: str) -> chess.Board:
@@ -108,6 +114,37 @@ def after(fen: str, line: str) -> chess.Board:
     for move in line.split():
         board.push_uci(move)
     return board
+
+
+def experiment(fen: str, move: str, kind: str, says: str) -> tuple[str, str]:
+    """Position and line that test a reason given in the short form of docs/why.md.
+
+    Raises ValueError if that is not possible: an illegal move, or a pass out of check.
+    """
+    board = chess.Board(fen)
+    if kind == "only":
+        return fen, ""
+    if kind == "relies":
+        if not board.remove_piece_at(chess.parse_square(says)) or not board.is_valid():
+            raise ValueError(f"cannot take away {says}")
+        return board.fen(), board.parse_uci(move).uci()
+    line = []
+    if kind in ("threat", "taken"):
+        line.append(board.push_uci(move))
+    if kind in ("threat", "meets"):
+        if board.is_check():
+            raise ValueError("cannot pass in check")
+        board.push(chess.Move.null())
+        fen, line = board.fen(), []
+    moves = says.split()
+    if len(moves) != {"threat": 1, "meets": 1, "instead": 2, "taken": 2}[kind]:
+        raise ValueError(f"wrong number of moves: {says}")
+    for text in moves:
+        try:
+            line.append(board.push_uci(text))
+        except ValueError:
+            line.append(board.push_san(text))
+    return fen, " ".join(m.uci() for m in line)
 
 
 def share(reasons: list[dict]) -> str:
@@ -123,7 +160,9 @@ def share(reasons: list[dict]) -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--engine", required=True, help="LabZero program")
+    who = parser.add_mutually_exclusive_group(required=True)
+    who.add_argument("--engine", help="LabZero program")
+    who.add_argument("--answers", help="judge the reasons in this file instead")
     parser.add_argument("--stockfish", default=shutil.which("stockfish"), help="the judge")
     parser.add_argument("--positions", default=ROOT / "tools/why_exam.txt", help="lines of FEN, or FEN|move")
     parser.add_argument("--judge-nodes", type=int, default=400_000)
@@ -134,24 +173,37 @@ def main() -> None:
     if not args.stockfish:
         parser.error("Stockfish not found; give it with --stockfish")
 
-    questions = [q.split("|") for q in Path(args.positions).read_text().splitlines() if q and q[0] != "#"]
+    if args.answers:
+        questions = json.loads(Path(args.answers).read_text())
+    else:
+        questions = [q.split("|") for q in Path(args.positions).read_text().splitlines() if q and q[0] != "#"]
     questions = questions[: args.limit]
     local, lock, judges, answers = threading.local(), threading.Lock(), [], []
     started = time.monotonic()
 
-    def work(question: list[str]) -> None:
+    def work(question: list[str] | dict) -> None:
         if not hasattr(local, "judge"):
             local.judge = Judge(args.engine, args.stockfish, args.judge_nodes)
             with lock:
                 judges.append(local.judge)
         judge = local.judge
-        answer = judge.ask(question[0], question[1] if len(question) > 1 else "")
-        if answer is None:
-            raise RuntimeError(f"no answer for {'|'.join(question)}")
+        if args.answers:
+            answer = question
+        else:
+            answer = judge.ask(question[0], question[1] if len(question) > 1 else "")
+            if answer is None:
+                raise RuntimeError(f"no answer for {'|'.join(question)}")
+            answer["given"] = len(question) > 1
         board = chess.Board(answer["fen"])
-        answer["given"] = len(question) > 1
         answer["judge"] = value = judge.points(after(answer["fen"], answer["move"]), board.turn)
         for reason in answer["reasons"]:
+            if args.answers:
+                try:
+                    says = experiment(answer["fen"], answer["move"], reason["kind"], reason.get("says", ""))
+                except (KeyError, ValueError) as error:
+                    reason |= {"true": False, "effect": None, "error": str(error)}
+                    continue
+                reason["fen"], reason["line"] = says
             reason["effect"] = judge.effect(answer, reason, value)
             if reason["kind"] == "also":
                 reason["true"] = abs(reason["effect"]) < NEEDED
@@ -173,12 +225,18 @@ def main() -> None:
     reasons = [r for a in answers for r in a["reasons"] if r["kind"] != "also"]
     silent = sum(not a["reasons"] for a in answers)
     print(f"{len(answers)} positions, {len(answers) - silent - len(also)} with a reason, {len(reasons)} reasons")
-    print("\n| Reason | Given | True | LabZero expected |\n|---|---:|---:|---:|")
+    if args.answers:
+        print(f"{sum('error' in r for r in reasons)} of them cannot be true: the moves are not possible")
+    print("\n| Reason | Given | True | Expected |\n|---|---:|---:|---:|")
     for kind, name in [*NAMES.items(), (None, "**All**")]:
         some = [r for r in reasons if kind in (None, r["kind"])]
         if some:
-            print(f"| {name} | {len(some)} | {share(some)} | {sum(r['sure'] for r in some) / len(some):.1%} |")
-    print("\n| LabZero is … sure | Given | True |\n|---|---:|---:|")
+            sure = [r["sure"] for r in some if "sure" in r]
+            expected = f"{sum(sure) / len(sure):.1%}" if sure else ""
+            print(f"| {name} | {len(some)} | {share(some)} | {expected} |")
+    if not all("sure" in r for r in reasons):
+        return
+    print("\n| … sure | Given | True |\n|---|---:|---:|")
     for low, high in ((0.0, 0.8), (0.8, 0.9), (0.9, 0.95), (0.95, 0.98), (0.98, 1.01)):
         some = [r for r in reasons if low <= r["sure"] < high]
         if some:

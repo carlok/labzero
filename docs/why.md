@@ -31,8 +31,8 @@ standard. Chess programs ignore it, and it does not change how LabZero plays.
 
 ### From an AI assistant
 
-Language models explain chess fluently and are often wrong. `labzero mcp` lets an assistant
-such as Claude ask LabZero for tested reasons instead, through the
+A language model explains chess fluently, but does not tell you which of its reasons are
+wrong. `labzero mcp` lets an assistant such as Claude ask LabZero for tested reasons, through the
 [Model Context Protocol](https://modelcontextprotocol.io/). It offers two tools:
 `explain_move`, and `review_game`, which finds the turning points of a whole game. In the
 assistant's settings, with the path to the LabZero program on your computer:
@@ -121,6 +121,54 @@ yet.
 
 Repeat it with `scripts/check-reasons.py`.
 
+## Take the same exam
+
+Another engine, a chess tool or a language model can have its reasons checked in the same
+way. Write them to a file, for any of the positions in `tools/why_exam.txt`:
+
+```json
+[{ "fen": "8/5p2/…", "move": "e2d3",
+   "reasons": [{ "kind": "threat", "says": "Kc4" },
+               { "kind": "instead", "says": "Kd1 Kxe5" }] }]
+```
+
+| `kind` | The claim | `says` (moves as `Nxe5` or `f3e5`) |
+|---|---|---|
+| `threat` | after the move, if the opponent passed, we would play this | our move |
+| `meets` | if we passed, the opponent would play this | their move |
+| `instead` | this other move is worse, because of this reply | our move, their reply |
+| `taken` | the opponent can take this, but we have an answer | their move, our reply |
+| `relies` | without the piece on this square the move would be a mistake | the square |
+| `only` | every other move is clearly worse | nothing |
+
+```bash
+scripts/check-reasons.py --answers theirs.json
+```
+
+The script needs Stockfish and the Python package `chess`. It plays each experiment and
+prints the share of true reasons. A reason with an impossible move counts as false. LabZero's
+own answers, written in this form, give exactly the same experiments as before.
+
+**A first, small try (30 December 2026).** Three language models explained the same 40 moves
+as LabZero, without an engine. They were told how reasons are tested, and to give up to three
+per move, only if at least 80% sure. The game counts as decided if Stockfish gives one side
+95 points or more:
+
+| | Reasons | True, game still open | True, game decided |
+|---|---:|---:|---:|
+| LabZero | 80 | 54 of 59 | 20 of 21 |
+| Claude Opus 5.6 | 44 | 25 of 25 | 9 of 19 |
+| Claude Sonnet 5.6 | 28 | 14 of 15 | 5 of 13 |
+| Claude Haiku 5.5 | 8 | 4 of 5 | 1 of 3 |
+
+While the game was open, the two larger models were no less reliable than LabZero; they gave
+fewer reasons. When it was decided they often did not notice, and explained a threat that no
+longer changed anything.
+
+This is too small to rank anyone. We split the positions only after seeing the answers. The
+kinds of reasons are LabZero's own, only moves for which it had a reason were used, and each
+model had one try.
+
 ## How good is the game review?
 
 A review looks at every move, then explains up to six turning points, the most expensive
@@ -160,7 +208,8 @@ Several tools explain moves in words:
 We have not found another engine that explains its own moves by experiment, gives each
 reason a probability, and publishes how often it is wrong. If you know one, please
 [tell us](https://github.com/carlok/labzero/issues). The error rates above cannot be
-compared directly: they were measured on different claims and positions.
+compared directly: they were measured on different claims and positions. That is why
+[the exam is open](#take-the-same-exam) to others.
 
 ## What comes next
 

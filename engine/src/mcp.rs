@@ -1,4 +1,4 @@
-//! `labzero mcp`: AI assistants ask LabZero for tested reasons instead of making them up.
+//! `labzero mcp`: AI assistants ask LabZero for tested reasons.
 //! The Model Context Protocol, one JSON message per line on stdin and stdout
 //! (<https://modelcontextprotocol.io/specification/2026-07-28>). Both kinds of clients are
 //! served: those that open with `initialize`, and since 2026 those that do not.
