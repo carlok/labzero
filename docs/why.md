@@ -204,6 +204,9 @@ Several tools explain moves in words:
   wrong answers.
 - [C3X](https://github.com/WhoSia/C3X) also explains Stockfish's decisions with changed
   positions, and is at an early stage.
+- [Queen](https://arxiv.org/abs/2610.03695) (2026) is a small language model that plays at
+  master level and explains its own moves. Other language models rated its explanations, for
+  instance for coherence. We found no share of true reasons.
 - "[Hallucinations on the Board](https://arxiv.org/abs/2608.04240)" (2026) measured why this
   matters: a leading language model without tools got 22% of its statements about chess
   positions wrong.
