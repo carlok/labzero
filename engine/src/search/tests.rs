@@ -117,6 +117,23 @@ fn check_evasions_know_the_attacked_squares() {
     assert_eq!(s.stack[PAD].threats, b.attack_map(b.stm.opposite()));
 }
 
+/// Bishop and rook's pawn, the corner out of the bishop's reach, the king beside it.
+/// Shortcuts of the search and learned corrections must not find a win here.
+#[test]
+fn a_bishop_that_misses_the_corner_never_wins() {
+    for fen in [
+        "1k6/8/K7/8/PB6/8/8/8 b - - 0 1",
+        "1k6/8/PB6/8/8/5K2/8/8 b - - 0 1",
+        "k7/8/PB6/8/8/5K2/8/8 w - - 0 1",
+        "5k2/8/8/4b3/8/7p/8/6K1 b - - 0 1",
+    ] {
+        let mut s = Searcher::standalone(8);
+        let board = Board::from_fen(fen).unwrap();
+        let r = s.think(&board, SearchLimits::fixed_nodes(100_000), None);
+        assert_eq!(r.score, 0, "{fen}");
+    }
+}
+
 /// Black is far behind, but takes the last piece: a draw, however little it wins.
 #[test]
 fn a_lone_king_may_always_take_the_last_piece() {

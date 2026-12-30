@@ -467,7 +467,7 @@ impl Searcher {
             Some(net) => self.acc.evaluate(net, board),
             None => crate::eval::evaluate(board),
         };
-        raw + crate::eval::endgame_drive(board)
+        crate::eval::opposite_bishops(board, raw) + crate::eval::endgame_drive(board)
     }
 
     /// Learned adjustment of the static evaluation, plus fading towards a draw
@@ -568,7 +568,7 @@ impl Searcher {
             return !board.in_check(board.stm) || !generate_legal_moves(board).is_empty();
         }
         let reps = board.repetition_count_current();
-        if reps >= 2 || board.insufficient_material() {
+        if reps >= 2 || board.insufficient_material() || crate::eval::bishop_misses_corner(board) {
             return true;
         }
         if reps == 1 {
