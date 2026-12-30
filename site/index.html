@@ -64,6 +64,35 @@
       <p class="note"><span id="game-text" role="status">Connecting to Lichess…</span> <a id="game-link" href="https://lichess.org/@/LabZeroBot0">Open on Lichess</a> <button type="button" id="pause" hidden>Pause</button></p>
       <p class="note" id="bar-note" hidden>The bar is Stockfish’s opinion, not LabZero’s.</p>
     </section>
+    <section class="why" id="why" aria-labelledby="h-why">
+      <h2 id="h-why">Why that move?</h2>
+      <p>LabZero answers itself. It gives a reason only after testing it: it lets the other side pass to see what a move threatens, or takes a piece off the board to see whether the move still works.</p>
+      <div id="why-answer">
+        <p class="move"><b>4… d5</b> <span>after 1. e4 e5 2. Nf3 Nc6 3. Bc4 Nf6 4. Ng5</span></p>
+        <ul>
+          <li>It threatens dxc4, which would win a bishop. <small>99% sure</small></li>
+          <li>It meets White’s threat of Nxf7. <small>99% sure</small></li>
+          <li>Not Nxe4, because of Bxf7+: Black would have 28 points of 100. <small>88% sure</small></li>
+        </ul>
+      </div>
+      <p class="note" id="why-note">100 points would be a certain win, 50 a certain draw. On 1,000 new positions, Stockfish confirmed 95.5% of the reasons. <a href="https://github.com/carlok/labzero/blob/main/docs/why.md">How it was measured</a></p>
+    </section>
+    </div>
+
+    <section class="review" id="review" aria-labelledby="h-review" hidden>
+      <h2 id="h-review">Review your game</h2>
+      <p>LabZero finds the turning points and says why, with reasons it has tested. It works in your browser. There is no account and no limit.</p>
+      <form id="ask">
+        <label for="game-input">Lichess link, moves (PGN) or position (FEN)</label>
+        <textarea id="game-input" name="game" rows="2" required maxlength="20000" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://lichess.org/…"></textarea>
+        <button class="button">Review</button> <button type="button" class="button" id="famous">Try a famous game</button>
+      </form>
+      <p id="review-status" role="status"></p>
+      <ol id="turns"></ol>
+      <p class="note">Tested on 60 amateur games: it found the biggest mistake in 54 of the 59 that had one. <a href="https://github.com/carlok/labzero/blob/main/docs/why.md#how-good-is-the-game-review">All results</a></p>
+      <p class="note">An AI assistant on your computer can ask LabZero for tested reasons too. <a href="https://github.com/carlok/labzero/blob/main/docs/why.md#from-an-ai-assistant">How to connect it</a></p>
+    </section>
+
     <section class="inside" aria-labelledby="h-inside">
       <h2 id="h-inside">What is inside</h2>
       <dl>
@@ -72,7 +101,6 @@
         <div><dt>No borrowed code</dt><dd>No code or weights come from other engines. The program is a single file and needs nothing else.</dd></div>
       </dl>
     </section>
-    </div>
 
     <section class="strength" aria-labelledby="h-strength">
       <h2 id="h-strength">How strong is it?</h2>
@@ -126,7 +154,7 @@
 
   <footer>
     <p><a href="https://github.com/carlok/labzero">GitHub</a> <a href="https://lichess.org/@/LabZeroBot0">Lichess</a> <a href="https://github.com/carlok/labzero/blob/main/docs/README.md">Documentation</a> <a href="https://carlok.github.io/">carlok.github.io</a></p>
-    <p class="note">This page asks lichess.org for the bot’s current rating and game. It stores nothing. The robot moves with <a href="https://threejs.org">three.js</a>. The bar beside the board is <a href="https://github.com/nmrugg/stockfish.js/tree/v19.0.2">Stockfish 19</a> (<a href="stockfish/Copying.txt">GPL 3</a>), a separate program that runs in your browser. <a href="https://en.wikipedia.org/wiki/User:Cburnett">Colin M.L. Burnett</a> drew the pieces of the 2D board (<a href="pieces/README.txt">GPL</a>).</p>
+    <p class="note">This page asks lichess.org for the bot’s current rating and game. It stores nothing. The robot moves with <a href="https://threejs.org">three.js</a>. The bar beside the board is <a href="https://github.com/nmrugg/stockfish.js/tree/v19.0.2">Stockfish 19</a> (<a href="stockfish/Copying.txt">GPL 3</a>), a separate program that runs in your browser. The answers to “Why that move?” are LabZero’s own, worked out in your browser too. <a href="https://en.wikipedia.org/wiki/User:Cburnett">Colin M.L. Burnett</a> drew the pieces of the 2D board (<a href="pieces/README.txt">GPL</a>).</p>
   </footer>
   <script src="site.js"></script>
 </body>

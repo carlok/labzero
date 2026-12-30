@@ -14,6 +14,9 @@ After 1. e4 e5 2. Nf3 Nc6 3. Bc4 Nf6 4. Ng5:
 
 ## Try it
 
+The [project page](https://carlok.github.io/labzero/) explains the moves of the game the bot
+is playing. It also reviews a game of yours, in your browser.
+
 `why` came after version 0.8.0. Until the next release, build LabZero from the source:
 `cargo build --release -p labzero`.
 

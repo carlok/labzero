@@ -272,6 +272,53 @@ async function look() {
   }
 }
 const quiet = () => stockfish?.then((judge) => judge.stop()).catch(() => {});
+
+// LabZero's own reasons, from the same engine built for the browser: for its last move in
+// the live game, loaded under the same conditions as Stockfish's bar, and for the visitor's
+// games in "Review your game".
+let labzero = null, explained = "", explaining = false, reading = false;
+const noReasons = (why) => { console.info("No reasons:", why); labzero = false; $("review").hidden = true; };
+const lazy = () => labzero ??= import("./why.js").then(({ start, sentences }) => ({ ask: start(noReasons), sentences })).catch((e) => { noReasons(e.message); });
+async function whyThat() {
+  // LabZero's last move: White's moves are the even ones, counted from 0.
+  let i = moves.length - 1;
+  if ((i % 2 === 1) !== ownBlack) i--;
+  const question = i < 0 ? "" : `startpos${i ? " moves " + moves.slice(0, i).join(" ") : ""}|${moves[i]}`;
+  if (!question || question === explained || explaining || !able || labzero === false || !reading || paused || document.hidden) return;
+  explaining = true;
+  const { ask, sentences } = (await lazy()) ?? {};
+  const answer = await ask?.("why", question);
+  explaining = false;
+  if (!answer) return;
+  explained = question;
+  const move = el("p", "move"), list = el("ul");
+  move.append(el("b", "", `${(i >> 1) + 1}${i % 2 ? "…" : "."} ${answer.san}`), " ", el("span", "", `${Math.round(answer.points)} points of 100 for ${i % 2 ? "Black" : "White"}`));
+  list.append(...sentences(answer.reasons));
+  if (!answer.reasons.length) list.append(el("li", "", "No reason passed the tests, so LabZero gives none."));
+  $("why-answer").replaceChildren(move, list);
+  whyThat();  // the game may have gone on
+}
+if (window.WebAssembly) {
+  $("review").hidden = false;
+  if (able) new IntersectionObserver(([entry]) => { reading = entry.isIntersecting; if (reading) whyThat(); }).observe($("why"));
+}
+$("ask").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const button = e.submitter ?? $("ask").querySelector(".button"), text = $("game-input").value;
+  button.disabled = $("famous").disabled = true;
+  try {
+    const [{ review }, engine] = await Promise.all([import("./review.js"), lazy()]);
+    if (!engine) throw new Error("LabZero did not start in this browser.");
+    await review(text, engine.ask, $("review-status"), $("turns"));
+  } catch (error) {
+    $("review-status").textContent = error instanceof TypeError ? "Could not reach Lichess. Paste the moves instead." : error.message;
+  }
+  button.disabled = $("famous").disabled = false;
+});
+$("famous").addEventListener("click", () => {
+  $("game-input").value = '[White "Byrne"]\n[Black "Fischer"]\n\n1. Nf3 Nf6 2. c4 g6 3. Nc3 Bg7 4. d4 O-O 5. Bf4 d5 6. Qb3 dxc4 7. Qxc4 c6 8. e4 Nbd7 9. Rd1 Nb6 10. Qc5 Bg4 11. Bg5 Na4 12. Qa3 Nxc3 13. bxc3 Nxe4 14. Bxe7 Qb6 15. Bc4 Nxc3 16. Bc5 Rfe8+ 17. Kf1 Be6 18. Bxb6 Bxc4+ 19. Kg1 Ne2+ 20. Kf1 Nxd4+ 21. Kg1 Ne2+ 22. Kf1 Nc3+ 23. Kg1 axb6 24. Qb4 Ra4 25. Qxb6 Nxd1 26. h3 Rxa2 27. Kh2 Nxf2 28. Re1 Rxe1 29. Qd8+ Bf8 30. Nxe1 Bd5 31. Nf3 Ne4 32. Qb8 b5 33. h4 h5 34. Ne5 Kg7 35. Kg1 Bc5+ 36. Kf1 Ng3+ 37. Ke1 Bb4+ 38. Kd1 Bb3+ 39. Kc1 Ne2+ 40. Kb1 Nc3+ 41. Kc1 Rc2# 0-1';
+  $("ask").requestSubmit();
+});
 bar(able);
 new IntersectionObserver(([entry]) => { seen = entry.isIntersecting; if (seen) look(); else quiet(); }).observe($("bar"));
 
@@ -311,6 +358,7 @@ async function follow(id, signal) {
       $(ownBlack ? "other" : "own").querySelector("time").textContent = clock(last.wc);
       $(ownBlack ? "own" : "other").querySelector("time").textContent = clock(last.bc);
       look();
+      whyThat();
       if (!live && shown) $("robot").mascot?.wave();
       if (!over) react((last.fen.split(" ")[1] === "b") === ownBlack ? "think" : "");
       shown = live = true;
