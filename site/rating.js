@@ -176,21 +176,24 @@ export async function start(root) {
   draw();
 
   return {
-    // Called when the page has a new rating.
-    async update() {
-      if (asking) return;
+    // Called with the number of games that Lichess counts. Tells whether the chart has them
+    // all: Lichess lists a finished game up to some minutes after it has counted it. If only
+    // the game the page has just shown is missing, `ended` is its last message, with all we need.
+    async update(total, ended) {
+      if (asking || games.length >= total) return games.length >= total;
       asking = true;
       try {
-        const more = await newer(games.at(-1)[1]);
-        if (!more.length) return;
+        const last = games.at(-1)[1];
+        const enough = total === games.length + 1 && ended?.rated && ended.perf === "blitz" && counted(ended) && ended.createdAt / 1000 > last + 1;
+        const more = enough ? [record(ended)] : await newer(last);
+        if (!more.length) return false;
         const newest = picked === games.length - 1;
         games.push(...more);
         if (newest) picked = games.length - 1;
         if (from) from = Math.max(0, games.length - LAST);
         table();
         draw();
-      } catch (e) {
-        console.info("No newer games for the chart:", e.message);
+        return games.length >= total;
       } finally {
         asking = false;
       }
