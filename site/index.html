@@ -117,6 +117,25 @@
         </div>
       </div>
       <p>These numbers come from different scales and cannot be compared with each other, or with a FIDE rating. <a href="https://github.com/carlok/labzero/blob/main/docs/strength.md">How they were measured</a></p>
+      <figure class="rating" id="ratings" aria-labelledby="h-ratings" hidden>
+        <div class="title">
+          <h3 id="h-ratings">The Lichess rating, game by game</h3>
+          <div class="switch" role="group" aria-label="Games shown"><button type="button" aria-pressed="true">All</button><button type="button" aria-pressed="false">Last 100</button></div>
+        </div>
+        <p class="picked"><b></b> <span></span> <a>See the game</a></p>
+        <div class="graph">
+          <svg aria-hidden="true"></svg>
+          <input type="range" aria-label="Game">
+        </div>
+        <p class="note">Every step to the right is one game, so a busy day takes more room than a quiet one. The account started at 3000, before its first game.</p>
+        <details>
+          <summary><span class="more">Show the days as a table</span><span class="less">Hide the table</span></summary>
+          <table class="days">
+            <thead><tr><th scope="col">Day</th><th scope="col">Games</th><th scope="col">Won, drawn, lost</th><th scope="col">Rating</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </details>
+      </figure>
     </section>
 
     <section class="blog" id="blog" aria-labelledby="h-blog">
@@ -154,7 +173,7 @@
 
   <footer>
     <p><a href="https://github.com/carlok/labzero">GitHub</a> <a href="https://lichess.org/@/LabZeroBot0">Lichess</a> <a href="https://github.com/carlok/labzero/blob/main/docs/README.md">Documentation</a> <a href="https://carlok.github.io/">carlok.github.io</a></p>
-    <p class="note">This page asks lichess.org for the bot’s current rating and game. It stores nothing. The robot moves with <a href="https://threejs.org">three.js</a>. The bar beside the board is <a href="https://github.com/nmrugg/stockfish.js/tree/v19.0.2">Stockfish 19</a> (<a href="stockfish/Copying.txt">GPL 3</a>), a separate program that runs in your browser. The answers to “Why that move?” are LabZero’s own, worked out in your browser too. <a href="https://en.wikipedia.org/wiki/User:Cburnett">Colin M.L. Burnett</a> drew the pieces of the 2D board (<a href="pieces/README.txt">GPL</a>).</p>
+    <p class="note">This page asks lichess.org for the bot’s rating and games. It stores nothing. The robot moves with <a href="https://threejs.org">three.js</a>. The bar beside the board is <a href="https://github.com/nmrugg/stockfish.js/tree/v19.0.2">Stockfish 19</a> (<a href="stockfish/Copying.txt">GPL 3</a>), a separate program that runs in your browser. The answers to “Why that move?” are LabZero’s own, worked out in your browser too. <a href="https://en.wikipedia.org/wiki/User:Cburnett">Colin M.L. Burnett</a> drew the pieces of the 2D board (<a href="pieces/README.txt">GPL</a>).</p>
   </footer>
   <script src="site.js"></script>
 </body>

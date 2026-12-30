@@ -76,6 +76,8 @@ for matches against a weakened Stockfish; see
    in `labzero-0.8.0-windows-x86_64-avx2.exe`.
 4. Change the five download links in `site/index.html` to the new version. Until then the
    page offers the previous one.
+5. When the bot starts to play with the new version, add its first game to `VERSIONS` in
+   `site/rating.js`, for the mark in the rating chart.
 
 The check, `scripts/check-build.py ENGINE`, tests the rules and searches 25 positions.
 All builds of one version have to give the same moves and node counts. For Windows and

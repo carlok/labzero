@@ -146,6 +146,34 @@ section > p { max-width: 42rem; }
 .number small { font-size: .4em; font-weight: 500; }
 .what { font: 600 1.3rem/1.25 var(--head); margin: .2rem 0 .3rem !important; }
 
+.rating { margin: 3rem 0 0; }
+.rating h3 { margin: 0; font: 700 1.7rem/1.1 var(--head); }
+.rating .switch button { padding-inline: .7rem; white-space: nowrap; }
+/* Two lines at least, so that the chart does not jump while the mouse moves over it. */
+.picked { min-height: 3.1em; margin: 0; }
+.picked b { font: 700 1.7rem/1 var(--head); }
+.picked a { white-space: nowrap; }
+.graph { position: relative; height: clamp(17rem, 42vh, 24rem); margin: .5rem 0 0; cursor: crosshair; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+.graph svg { display: block; width: 100%; height: 100%; overflow: visible; }
+/* Only for the keyboard and for screen readers: the graph itself follows the pointer. */
+.graph input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; pointer-events: none; }
+.graph:has(:focus-visible) { outline: 3px solid var(--eye); outline-offset: 3px; }
+.graph path { fill: none; stroke: var(--line); }
+.graph text { font: 500 .95rem/1 var(--head); fill: var(--soft); font-variant-numeric: tabular-nums; }
+.graph .side, .graph .now { dominant-baseline: central; }
+.graph .side { text-anchor: end; }
+.graph .side.top { dominant-baseline: auto; }
+.graph .below { text-anchor: middle; }
+.graph .now { font-size: 1.2rem; font-weight: 700; fill: var(--ink); }
+.graph .day { stroke: var(--soft); stroke-width: 2; }
+.graph .version, .graph .cross { stroke: var(--soft); }
+.graph .version { stroke-dasharray: 2 4; }
+.graph .line { stroke: var(--kept); stroke-width: 2; stroke-linejoin: round; }
+.graph .dot-now { fill: var(--kept); stroke: var(--page); stroke-width: 2; }
+.rating details { margin-top: 1.2rem; }
+.days { max-width: 42rem; margin-top: 1.2rem; }
+.days :is(th, td):not(:first-child) { text-align: right; }
+
 summary { width: fit-content; padding: .6rem 1.1rem; border: 2px solid var(--ink); font: 600 1.15rem/1.2 var(--head); cursor: pointer; list-style: none; }
 summary::-webkit-details-marker { display: none; }
 summary::before { content: ""; display: inline-block; width: .5rem; height: .5rem; margin: 0 .7rem .2rem 0; border: solid var(--kept); border-width: 0 3px 3px 0; transform: rotate(45deg); }
@@ -207,5 +235,12 @@ footer p:first-child a { margin-right: 1.2rem; }
   td { border: 0; padding: 0; }
   td:first-child { padding-right: 4rem; }
   td:last-child { position: absolute; top: .5rem; right: 0; }
+  .rating .title { flex-wrap: wrap; }
+  .days { display: table; }
+  .days thead { display: table-header-group; }
+  .days tbody { display: table-row-group; }
+  .days tr { display: table-row; }
+  .days :is(th, td), .days thead :is(th:first-child, th:last-child) { display: table-cell; position: static; width: auto; padding: .4rem 0 .4rem .6rem; }
+  .days thead th:first-child, .days td:first-child { padding-left: 0; }
 }
 @media (prefers-reduced-motion: reduce) { .robot { left: 0; } * { animation: none !important; transition: none !important; } html { scroll-behavior: auto; } }
