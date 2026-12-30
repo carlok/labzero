@@ -140,6 +140,17 @@ LABZERO_NOTIFY_TELEGRAM_TOKEN=123456:abc
 LABZERO_NOTIFY_TELEGRAM_CHAT_ID=123456789
 ```
 
+The bot sends one message when a game starts and one when it ends:
+
+> 🟢 **WIN** · game 97/100<br>
+> ⚪ White against **SomeBot** 2773<br>
+> 📈 Rating 2737 → **2744** (+7)<br>
+> 🏁 Checkmate, 54 moves · [see the game](https://lichess.org)
+
+97/100 is the 97th game against a bot out of the 100 that Lichess allows in 24 hours.
+Those hours begin with the first game after the last 24 are over, not at midnight.
+Games against people do not count and have no number.
+
 A failed notification is logged and never stops a game. To test:
 
 ```bash

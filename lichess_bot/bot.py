@@ -11,6 +11,7 @@ import argparse
 import asyncio
 import contextlib
 import datetime as dt
+import html
 import io
 import json
 import mimetypes
@@ -484,6 +485,7 @@ class RuntimeState:
         self._opponent_cooldown_file = opponent_cooldown_file
         self._opponent_last_played: dict[str, float] = load_opponent_cooldown(opponent_cooldown_file)
         self._finished_games: list[FinishedGameSummary] = []
+        self._numbers: dict[str, str] = {}
         self._force_quit = False
         self.stop = threading.Event()
         self.games_limit = games_limit
@@ -550,6 +552,15 @@ class RuntimeState:
         with self._lock:
             self._active[game_id] = text
 
+    def number_game(self, game_id: str, number: str) -> None:
+        with self._lock:
+            self._numbers[game_id] = number
+
+    def game_number(self, game_id: str) -> str:
+        """Which bot game of Lichess's day it is, such as 97/100; empty if unknown."""
+        with self._lock:
+            return self._numbers.get(game_id, "")
+
     def update_game(self, game_id: str, text: str) -> None:
         with self._lock:
             if game_id in self._active:
@@ -562,6 +573,7 @@ class RuntimeState:
         with self._lock:
             was_active = game_id in self._active
             self._active.pop(game_id, None)
+            self._numbers.pop(game_id, None)
             if was_active and finished:
                 self.completed_games += 1
                 completed = self.completed_games
@@ -686,85 +698,136 @@ def rating_diffs_for_game(cfg: BotConfig, game_id: str, pgn_path: str | None) ->
     return {"white": None, "black": None}
 
 
-def format_elo_line(start: int | None, diff: int | None) -> str:
-    if start is None:
-        return "?"
+def rating_diffs_after_game(token: str, cfg: BotConfig, game_id: str, pgn_path: str | None) -> dict[str, int | None]:
+    """What the game changed in both ratings; asks Lichess if no saved game says it."""
+    diffs = rating_diffs_for_game(cfg, game_id, pgn_path)
+    if cfg.rated and cfg.notify_provider != "none" and set(diffs.values()) == {None}:
+        diffs = parse_pgn_rating_diffs(fetch_game_export_pgn(token, game_id) or "")
+    return diffs
+
+
+def bold(text: object) -> str:
+    return f"<b>{html.escape(str(text), quote=False)}</b>"
+
+
+def notify_link(game_id: str, text: str) -> str:
+    return f'<a href="{game_url(game_id)}">{text}</a>'
+
+
+def notify_opponent_line(game_full: dict[str, Any], color: chess.Color) -> str:
+    opponent = player_obj(game_full, "black" if color == chess.WHITE else "white")
+    title = str(opponent.get("title") or "").strip()
+    name = user_name(opponent) if title in ("", "BOT") else f"{title} {user_name(opponent)}"
+    side = "⚪ White" if color == chess.WHITE else "⚫ Black"
+    rating = player_rating(opponent)
+    return f"{side} against {bold(name)}" + (f" {rating}" if rating is not None else "")
+
+
+def notify_message_start(
+    game_id: str, cfg: BotConfig, color: chess.Color, game_full: dict[str, Any], number: str = ""
+) -> str:
+    own, other = (player_rating(player_obj(game_full, side)) for side in ("white", "black"))
+    if color == chess.BLACK:
+        own, other = other, own
+    rating = f"📊 Rating {'?' if own is None else own}"
+    if own is not None and other is not None:
+        rating += f" · {abs(own - other)} {'below' if own < other else 'above'}" if own != other else " · same rating"
+    rated = "Rated" if cfg.rated else "Unrated"
+    return "\n".join(
+        [
+            f"▶️ {bold(f'Game {number}' if number else 'New game')}",
+            notify_opponent_line(game_full, color),
+            rating,
+            f"⏱️ {rated} {cfg.clock_limit // 60}+{cfg.clock_increment} · {notify_link(game_id, 'watch it live')}",
+        ]
+    )
+
+
+def notify_rating_change(start: int, diff: int | None) -> str:
     if diff is None:
-        return str(start)
-    end = start + diff
-    diff_text = f"+{diff}" if diff > 0 else str(diff)
-    return f"{start} ({diff_text}) → {end}"
+        return f"📊 Rating {start} before the game"
+    if diff == 0:
+        return f"📊 Rating {bold(start)}, unchanged"
+    arrow, sign = ("📈", "+") if diff > 0 else ("📉", "−")
+    return f"{arrow} Rating {start} → {bold(start + diff)} ({sign}{abs(diff)})"
 
 
-def notify_player_elo_line(game_full: dict[str, Any], color: str, diffs: dict[str, int | None]) -> str:
-    player = player_obj(game_full, color)
-    side = "White" if color == "white" else "Black"
-    title = str(player.get("title") or "").strip()
-    title_part = f"{title} " if title else ""
-    name = user_name(player)
-    elo = format_elo_line(player_rating(player), diffs.get(color))
-    return f"{side}: {title_part}{name} · {elo}"
+ENDINGS = {
+    "mate": "Checkmate",
+    "resign": "Resignation",
+    "outoftime": "Time ran out",
+    "timeout": "A player left",
+    "stalemate": "Stalemate",
+    "insufficientMaterialClaim": "Not enough pieces left",
+    "aborted": "Aborted",
+    "noStart": "A player did not start",
+}
 
 
-def notify_message_start(game_id: str, cfg: BotConfig, color: chess.Color, game_full: dict[str, Any]) -> str:
-    side = "white" if color == chess.WHITE else "black"
-    tc = f"{cfg.clock_limit // 60}+{cfg.clock_increment}"
-    rated = "rated" if cfg.rated else "unrated"
-    lines = [
-        f"▶️ START {game_id}",
-        f"{rated} {tc} · bot={side}",
-        notify_player_elo_line(game_full, "white", {}),
-        notify_player_elo_line(game_full, "black", {}),
-        game_url(game_id),
-    ]
-    return "\n".join(lines)
+def ending_text(board: chess.Board, status: str | None) -> str:
+    """How a game ended, in words."""
+    if status != "draw":
+        return ENDINGS.get(status or "", status or "")
+    if board.is_insufficient_material():
+        return "Not enough pieces left"
+    if board.is_repetition(3):
+        return "Repetition"
+    return "50-move rule" if board.is_fifty_moves() else "Draw agreed"
 
 
 def notify_message_end(
     game_id: str,
-    cfg: BotConfig,
     color: chess.Color | None,
     result: str,
     game_full: dict[str, Any] | None,
     game_state: dict[str, Any],
-    pgn_path: str | None,
+    board: chess.Board,
+    diffs: dict[str, int | None],
+    number: str = "",
 ) -> str:
-    result_text, result_symbol = result_for_bot(result, color)
-    status = terminal_status(game_state) or "unknown"
-    rated = "rated" if cfg.rated else "unrated"
-    diffs = rating_diffs_for_game(cfg, game_id, pgn_path) if game_full else {"white": None, "black": None}
-    lines = [
-        f"{result_symbol} {result_text} {game_id}",
-        f"result={result} · status={status} · {rated}",
-    ]
-    if game_full:
-        lines.extend(
-            [
-                notify_player_elo_line(game_full, "white", diffs),
-                notify_player_elo_line(game_full, "black", diffs),
-            ]
-        )
-    lines.append(game_url(game_id))
-    pgn_name = notify_basename(pgn_path)
-    if pgn_name:
-        lines.append(f"📄 {pgn_name}")
+    result_text, _ = result_for_bot(result, color)
+    light = {"WIN": "🟢", "DRAW": "🟡", "LOSS": "🔴"}.get(result_text, "⚪")
+    headline = f"{light} {bold('NO RESULT' if result_text == 'UNKNOWN' else result_text)}"
+    lines = [f"{headline} · game {number}" if number else headline]
+    if game_full and color is not None:
+        lines.append(notify_opponent_line(game_full, color))
+        side = "white" if color == chess.WHITE else "black"
+        own = player_rating(player_obj(game_full, side))
+        if own is not None:
+            lines.append(notify_rating_change(own, diffs.get(side)))
+    moves = f"{(board.ply() + 1) // 2} moves"
+    ending = ending_text(board, game_state.get("status"))
+    lines.append(f"🏁 {html.escape(ending, quote=False) + ', ' if ending else ''}{moves} · {notify_link(game_id, 'see the game')}")
     return "\n".join(lines)
 
 
-def send_telegram_notification(text: str) -> None:
+def plain_text(text: str) -> str:
+    """A formatted message without its tags; links keep their address."""
+    text = re.sub(r'<a href="([^"]*)">(.*?)</a>', r"\2: \1", text)
+    return html.unescape(re.sub(r"</?b>", "", text))
+
+
+def send_telegram_notification(text: str, *, formatted: bool = False) -> None:
     token = os.environ.get("LABZERO_NOTIFY_TELEGRAM_TOKEN", "").strip()
     chat_id = os.environ.get("LABZERO_NOTIFY_TELEGRAM_CHAT_ID", "").strip()
     if not token or not chat_id:
         raise RuntimeError("LABZERO_NOTIFY_TELEGRAM_TOKEN and LABZERO_NOTIFY_TELEGRAM_CHAT_ID are required")
-    data = urllib.parse.urlencode({"chat_id": chat_id, "text": text, "disable_web_page_preview": "true"}).encode()
+    fields = {"chat_id": chat_id, "text": text, "disable_web_page_preview": "true"}
+    if formatted:
+        fields["parse_mode"] = "HTML"
     req = urllib.request.Request(
         f"https://api.telegram.org/bot{urllib.parse.quote(token)}/sendMessage",
-        data=data,
+        data=urllib.parse.urlencode(fields).encode(),
         headers={"Content-Type": "application/x-www-form-urlencoded"},
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=5) as resp:
-        resp.read()
+    try:
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            resp.read()
+    except urllib.error.HTTPError as exc:
+        if not formatted or exc.code != 400:
+            raise
+        send_telegram_notification(plain_text(text))  # rather without bold than not at all
 
 
 def telegram_document_request(path: Path, caption: str) -> urllib.request.Request:
@@ -817,12 +880,12 @@ def send_telegram_document(path: str, caption: str) -> None:
         resp.read()
 
 
-def notify(cfg: BotConfig, text: str) -> None:
+def notify(cfg: BotConfig, text: str, *, formatted: bool = False) -> None:
     if cfg.notify_provider == "none":
         return
     try:
         if cfg.notify_provider == "telegram":
-            send_telegram_notification(text)
+            send_telegram_notification(text, formatted=formatted)
         else:
             return
         log("API", "notification sent", Color.GRAY)
@@ -865,34 +928,18 @@ def bot_radar_rows(users: list[dict[str, Any]], cfg: BotConfig) -> list[dict[str
     return rows
 
 
-def bot_rating_percentile(ratings: list[int], own_rating: int) -> float | None:
-    if not ratings:
-        return None
-    below_or_equal = sum(1 for rating in ratings if rating <= own_rating)
-    return round(100.0 * below_or_equal / len(ratings), 1)
-
-
 def notify_message_radar_after_game(own_rating: int, rows: list[dict[str, Any]]) -> str:
-    ratings = sorted(row["rating"] for row in rows)
-    percentile = bot_rating_percentile(ratings, own_rating)
     stronger = sorted(
         (row for row in rows if row["rating"] > own_rating),
-        key=lambda row: (row["rating"] - own_rating, str(row["username"]).lower()),
+        key=lambda row: (row["rating"], str(row["username"]).lower()),
     )
-    nearest = ", ".join(f"{row['username']} {row['rating']}" for row in stronger[:3]) or "none"
-    pct_text = "n/a" if percentile is None else f"{percentile:.1f}th"
-    median = "n/a" if not ratings else f"{statistics.median(ratings):.1f}"
-    avg = "n/a" if not ratings else f"{statistics.fmean(ratings):.1f}"
-    return "\n".join(
-        [
-            "🤖 RADAR after game",
-            f"own blitz: {own_rating}",
-            f"online bots: {len(ratings)} filtered",
-            f"percentile: {pct_text} · above={len(stronger)} · <=you={len(ratings) - len(stronger)}",
-            f"median/avg: {median} / {avg}",
-            f"nearest stronger: {nearest}",
-        ]
-    )
+    lines = [f"📡 {bold(own_rating)} · {len(stronger)} of {len(rows)} bots online are stronger"]
+    if stronger:
+        nearest = ", ".join(f"{html.escape(str(row['username']), quote=False)} {row['rating']}" for row in stronger[:3])
+        lines.append(f"🎯 Next: {nearest}")
+    if rows:
+        lines.append(f"⚖️ Half of them are above {statistics.median(row['rating'] for row in rows):.0f}")
+    return "\n".join(lines)
 
 
 def notify_radar_after_game(token: str, cfg: BotConfig) -> None:
@@ -903,7 +950,7 @@ def notify_radar_after_game(token: str, cfg: BotConfig) -> None:
             time.sleep(cfg.notify_radar_after_game_delay_sec)
         own_rating = own_blitz_rating(token, cfg)
         rows = bot_radar_rows(online_bots(token), cfg)
-        notify(cfg, notify_message_radar_after_game(own_rating, rows))
+        notify(cfg, notify_message_radar_after_game(own_rating, rows), formatted=True)
     except Exception as exc:
         log("API", f"post-game radar ignored: {describe_error(exc)}", Color.GRAY)
 
@@ -1769,7 +1816,9 @@ def finish_played_game(
         opponent = game_player_name(game_full, "black" if color == chess.WHITE else "white")
         maybe_chat_rooms(token, game_id, cfg.chat_rooms, format_chat(cfg.goodbye, me=account_id, opponent=opponent))
     pgn_path = save_pgn(cfg, game_id, board, game_full, game_state)
-    notify(cfg, notify_message_end(game_id, cfg, color, result, game_full, game_state, pgn_path))
+    diffs = rating_diffs_after_game(token, cfg, game_id, pgn_path)
+    number = state.game_number(game_id)
+    notify(cfg, notify_message_end(game_id, color, result, game_full, game_state, board, diffs, number), formatted=True)
     notify_radar_after_game(token, cfg)
     summary = game_summary(game_id, result, color, game_full, game_state)
     update_strength(token, cfg, result, color, summary.opponent_rating)
@@ -1873,7 +1922,6 @@ def play_game(
                         daemon=True,
                     ).start()
                     log("START", f"▶️ {game_id} bot={side} {matchup_label(event)}", Color.RED)
-                    notify(cfg, notify_message_start(game_id, cfg, color, event))
                     opponent_player = player_obj(event, "black" if color == chess.WHITE else "white")
                     if quota is not None and is_bot_user(opponent_player):
                         outgoing = state.consume_outgoing_bot_game(opponent_player)
@@ -1882,6 +1930,8 @@ def play_game(
                         if outgoing or len(event.get("state", {}).get("moves", "").split()) < 2:
                             quota.record_game()
                             quota.log_status()
+                        state.number_game(game_id, quota.number())
+                    notify(cfg, notify_message_start(game_id, cfg, color, event, state.game_number(game_id)), formatted=True)
                 game_state = event.get("state", {})
             elif etype == "gameState":
                 game_state = event
@@ -2576,6 +2626,11 @@ class ChallengeQuota:
         self.refused_until = time.time() + seconds
         self.games = LimitWindow(self.refused_until - LIMIT_WINDOW_SEC, max(self.games.count, self.daily_limit))
         self.save()
+
+    def number(self) -> str:
+        """The latest bot game out of those Lichess allows in its day, such as 97/100."""
+        used = self.games.used()
+        return f"{used}/{self.daily_limit}" if used and self.daily_limit else str(used or "")
 
     def log_status(self) -> None:
         limit = f"/{self.stop_at}" if self.daily_limit > 0 else ""
