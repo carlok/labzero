@@ -827,7 +827,8 @@ def send_telegram_notification(text: str, *, formatted: bool = False) -> None:
     except urllib.error.HTTPError as exc:
         if not formatted or exc.code != 400:
             raise
-        send_telegram_notification(plain_text(text))  # rather without bold than not at all
+        log("API", "Telegram refused the formatting; sending plain text", Color.GRAY)
+        send_telegram_notification(plain_text(text))
 
 
 def telegram_document_request(path: Path, caption: str) -> urllib.request.Request:
