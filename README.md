@@ -16,8 +16,9 @@ code or weights were copied from other engines.
 
 [![CI](https://github.com/carlok/labzero/actions/workflows/ci.yml/badge.svg)](https://github.com/carlok/labzero/actions/workflows/ci.yml)
 
-LabZero is also an experiment: the engine is written and improved by an AI working with a
-human. Changes are tested in matches before they are kept, and the ideas that failed are
+LabZero is also an experiment: the engine is written and improved by AI assistants working
+with a human: Cursor and Codex in June and July 2026, Claude since December. Changes are
+tested in matches before they are kept, and the ideas that failed are
 [recorded too](docs/results/match_results_2026-12.md).
 
 ## Ask it why
