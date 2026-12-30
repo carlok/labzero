@@ -1,6 +1,6 @@
 # Release checks
 
-Every new version goes through three checks before it replaces the old one, and
+Every new version goes through four checks before it replaces the old one, and
 all results are recorded below, good or bad.
 
 1. **Laboratory:** a match between the new and the old version. This decides.
@@ -9,6 +9,8 @@ all results are recorded below, good or bad.
    new version is better or worse, and which losses it would have avoided.
 3. **Reasons:** Stockfish checks how often the version's answers to
    ["Why that move?"](../why.md) are true.
+4. **Ready for testers:** [engine-ready](https://github.com/carlok/engine-ready) looks for
+   what makes testers send an engine back, such as losses on time or a missing DLL.
 
 After about 100 rated games with the new version, its Lichess result is added.
 
@@ -58,6 +60,18 @@ scripts/check-reasons.py --engine NEW --out reasons.json
 Eight minutes on nine cores, always the same 1,000 positions (`tools/why_exam.txt`). They must
 not be used to improve the reasons. **Pass:** the share of true reasons is not clearly
 lower than for the version before. The result also goes into [why.md](../why.md).
+
+### 4. Ready for testers
+
+The Release workflow does this by itself with the Windows and Linux programs, and publishes
+nothing if one of them has something to fix. To try it before there is a tag, start the workflow
+by hand, which only builds and checks. On your own computer, with nothing else running:
+
+```bash
+uvx engine-ready@latest NEW
+```
+
+**Pass:** nothing to fix (`FIX`) on any system. Read the `LOOK` lines too.
 
 ## Record
 

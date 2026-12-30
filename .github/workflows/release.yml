@@ -90,10 +90,59 @@ jobs:
           head -50 *.signature
           test "$(cat *.signature | tr -d '\r' | sort -u | wc -l)" -eq 1
 
+  # Would a tester send it back? https://github.com/carlok/engine-ready plays eight short games and
+  # looks at the options, the time, the DLLs and more. One FIX stops the release. A game lost on time
+  # can also come from a busy GitHub computer: read the summary, then "Re-run failed jobs".
+  ready:
+    name: engine-ready (${{ matrix.asset }})
+    needs: build
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { asset: linux-x86_64, runner: ubuntu-latest }
+          - { asset: linux-x86_64-avx2, runner: ubuntu-latest }
+          - { asset: windows-x86_64.exe, runner: windows-latest }
+          - { asset: windows-x86_64-avx2.exe, runner: windows-latest }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: dist
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: python -m pip install engine-ready # always the newest
+      - name: engine-ready
+        run: |
+          file=$(ls dist/labzero-*-${{ matrix.asset }})
+          chmod +x "$file"
+          engine-ready --version
+          engine-ready --request request.txt "$file" | tee result.txt
+      - name: Summary
+        if: always()
+        run: |
+          # Not an artifact: the release would publish it with the programs.
+          {
+            echo '```'
+            cat result.txt || true
+            echo '```'
+            echo '<details><summary>The request for the testers</summary>'
+            echo
+            echo '```'
+            cat request.txt || true # none if the engine did not start
+            echo '```'
+            echo '</details>'
+          } >> "$GITHUB_STEP_SUMMARY"
+
   release:
     name: publish GitHub Release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: compare
+    needs: [compare, ready]
     runs-on: ubuntu-latest
     permissions:
       contents: write
