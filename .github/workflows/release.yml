@@ -18,23 +18,23 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - asset: labzero-macos-aarch64
+          - asset: macos-aarch64
             runner: macos-latest
             target: aarch64-apple-darwin
           # Linux: musl, so that one file runs on every distribution.
-          - asset: labzero-linux-x86_64
+          - asset: linux-x86_64
             runner: ubuntu-latest
             target: x86_64-unknown-linux-musl
-          - asset: labzero-linux-x86_64-avx2
+          - asset: linux-x86_64-avx2
             runner: ubuntu-latest
             target: x86_64-unknown-linux-musl
             flags: -C target-cpu=x86-64-v3
           # Windows: C runtime included, so that nothing has to be installed.
-          - asset: labzero-windows-x86_64.exe
+          - asset: windows-x86_64.exe
             runner: windows-latest
             target: x86_64-pc-windows-msvc
             flags: -C target-feature=+crt-static
-          - asset: labzero-windows-x86_64-avx2.exe
+          - asset: windows-x86_64-avx2.exe
             runner: windows-latest
             target: x86_64-pc-windows-msvc
             flags: -C target-feature=+crt-static -C target-cpu=x86-64-v3
@@ -56,14 +56,18 @@ jobs:
           mkdir dist
           built=target/${{ matrix.target }}/release/labzero
           if [ -f "$built.exe" ]; then built="$built.exe"; fi
-          cp "$built" "dist/${{ matrix.asset }}"
-          chmod +x "dist/${{ matrix.asset }}"
+          # Testers keep many versions of many engines, so the version is in the name.
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' engine/Cargo.toml | head -1 | tr -d '\r')
+          file="labzero-$version-${{ matrix.asset }}"
+          cp "$built" "dist/$file"
+          chmod +x "dist/$file"
+          echo "FILE=$file" >> "$GITHUB_ENV"
 
       - name: Check
         run: |
           PYTHON=$(command -v python3 || command -v python)
           for i in 1 2 3; do
-            "$PYTHON" scripts/check-build.py "dist/${{ matrix.asset }}" --depth 17 --out "dist/${{ matrix.asset }}.signature"
+            "$PYTHON" scripts/check-build.py "dist/$FILE" --depth 17 --out "dist/$FILE.signature"
           done
           ls -l dist
 
@@ -103,6 +107,8 @@ jobs:
         run: |
           cd dist
           rm -f *.signature
+          # The tag and the version in engine/Cargo.toml have to be the same.
+          test "$(ls "labzero-${GITHUB_REF_NAME#v}-"* | wc -l)" -eq 5
           sha256sum labzero-* > SHA256SUMS
           for f in labzero-*; do sha256sum "$f" > "$f.sha256"; done
           cat SHA256SUMS

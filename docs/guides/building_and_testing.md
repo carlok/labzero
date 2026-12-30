@@ -72,7 +72,10 @@ for matches against a weakened Stockfish; see
 3. Push a tag such as `v0.8.0`. GitHub then builds the programs for Windows, macOS and
    Linux, checks them and publishes them
    ([release.yml](../../.github/workflows/release.yml)). To build and check without
-   publishing: `gh workflow run release.yml`.
+   publishing: `gh workflow run release.yml`. The version is part of every file name, as
+   in `labzero-0.8.0-windows-x86_64-avx2.exe`.
+4. Change the five download links in `site/index.html` to the new version. Until then the
+   page offers the previous one.
 
 The check, `scripts/check-build.py ENGINE`, tests the rules and searches 25 positions.
 All builds of one version have to give the same moves and node counts. For Windows and
