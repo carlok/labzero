@@ -140,7 +140,7 @@ def save_snapshot(snapshot: dict[str, Any], output_dir: str) -> Path:
 def format_snapshot(snapshot: dict[str, Any]) -> str:
     stats = snapshot["stats"]
     pct = stats["percentile"]
-    pct_text = "n/a" if pct is None else f"{pct:.1f}th"
+    pct_text = "n/a" if pct is None else f"{pct:.0f}%"
     nearest = stats["nearest_stronger"][:3]
     nearest_text = ", ".join(f"{row['username']} {row['rating']}" for row in nearest) or "none"
     return "\n".join(
@@ -148,7 +148,7 @@ def format_snapshot(snapshot: dict[str, Any]) -> str:
             "🤖 LabZero bot radar",
             f"own blitz: {snapshot['own_rating']}",
             f"online bots: {stats['count']} filtered",
-            f"percentile: {pct_text} · above={stats['above']} · <=you={stats['below_or_equal']}",
+            f"level with or stronger than {pct_text} of them · {stats['above']} have more",
             f"min/median/avg/max: {stats['min']} / {stats['median']} / {stats['average']} / {stats['max']}",
             f"q25/q75: {stats['q25']} / {stats['q75']}",
             f"nearest stronger: {nearest_text}",

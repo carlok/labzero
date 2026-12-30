@@ -729,9 +729,10 @@ def notify_message_start(
     own, other = (player_rating(player_obj(game_full, side)) for side in ("white", "black"))
     if color == chess.BLACK:
         own, other = other, own
-    rating = f"📊 Rating {'?' if own is None else own}"
+    rating = f"📊 LabZero {'?' if own is None else own}"
     if own is not None and other is not None:
-        rating += f" · {abs(own - other)} {'below' if own < other else 'above'}" if own != other else " · same rating"
+        difference = f"{abs(own - other)} {'less' if own < other else 'more'} than" if own != other else "the same as"
+        rating += f" · {difference} the opponent"
     rated = "Rated" if cfg.rated else "Unrated"
     return "\n".join(
         [
@@ -934,12 +935,16 @@ def notify_message_radar_after_game(own_rating: int, rows: list[dict[str, Any]])
         (row for row in rows if row["rating"] > own_rating),
         key=lambda row: (row["rating"], str(row["username"]).lower()),
     )
-    lines = [f"📡 {bold(own_rating)} · {len(stronger)} of {len(rows)} bots online are stronger"]
+    weaker = sum(1 for row in rows if row["rating"] < own_rating)
+    lines = [
+        f"📡 {bold(f'Stronger than {100 * weaker // max(1, len(rows))}% of the bots online')}",
+        f"📊 LabZero {own_rating} · {len(stronger)} of {len(rows)} bots have more",
+    ]
     if stronger:
         nearest = ", ".join(f"{html.escape(str(row['username']), quote=False)} {row['rating']}" for row in stronger[:3])
-        lines.append(f"🎯 Next: {nearest}")
+        lines.append(f"🎯 Next to pass: {nearest}")
     if rows:
-        lines.append(f"⚖️ Half of them are above {statistics.median(row['rating'] for row in rows):.0f}")
+        lines.append(f"⚖️ Half of all bots have more than {statistics.median(row['rating'] for row in rows):.0f}")
     return "\n".join(lines)
 
 

@@ -146,19 +146,19 @@ def test_notify_message_start_shows_the_game_of_the_day(tmp_path):
     assert bot.notify_message_start("abc123", cfg, chess.WHITE, notify_game(), "97/100") == (
         "▶️ <b>Game 97/100</b>\n"
         "⚪ White against <b>chess_set_manager</b> 2773\n"
-        "📊 Rating 2737 · 36 below\n"
+        "📊 LabZero 2737 · 36 less than the opponent\n"
         '⏱️ Rated 3+2 · <a href="https://lichess.org/abc123">watch it live</a>'
     )
     as_black = bot.notify_message_start("abc123", cfg, chess.BLACK, notify_game())
     assert as_black.startswith("▶️ <b>New game</b>\n⚫ Black against <b>LabZeroBot0</b> 2737\n")
-    assert "Rating 2773 · 36 above" in as_black
-    assert "same rating" in bot.notify_message_start("g", cfg, chess.WHITE, notify_game(rating=2737))
+    assert "LabZero 2773 · 36 more than the opponent" in as_black
+    assert "2737 · the same as the opponent" in bot.notify_message_start("g", cfg, chess.WHITE, notify_game(rating=2737))
 
 
 def test_notify_message_escapes_names_and_shows_titles(tmp_path):
     cfg = make_config(tmp_path)
     text = bot.notify_message_start("g", cfg, chess.WHITE, notify_game(name="<A&B>", title="GM", rating=None))
-    assert "against <b>GM &lt;A&amp;B&gt;</b>\n📊 Rating 2737\n" in text
+    assert "against <b>GM &lt;A&amp;B&gt;</b>\n📊 LabZero 2737\n" in text
 
 
 @pytest.mark.parametrize(
@@ -343,12 +343,13 @@ def test_notify_message_radar_after_game():
     ]
 
     assert bot.notify_message_radar_after_game(2000, rows) == (
-        "📡 <b>2000</b> · 2 of 3 bots online are stronger\n"
-        "🎯 Next: Near&lt;Bot 2010, FarBot 2300\n"
-        "⚖️ Half of them are above 2010"
+        "📡 <b>Stronger than 33% of the bots online</b>\n"
+        "📊 LabZero 2000 · 2 of 3 bots have more\n"
+        "🎯 Next to pass: Near&lt;Bot 2010, FarBot 2300\n"
+        "⚖️ Half of all bots have more than 2010"
     )
     assert "Next" not in bot.notify_message_radar_after_game(2400, rows)
-    assert bot.notify_message_radar_after_game(2000, []) == "📡 <b>2000</b> · 0 of 0 bots online are stronger"
+    assert "Stronger than 0% of" in bot.notify_message_radar_after_game(2000, [])
 
 
 def test_notify_radar_after_game_uses_telegram_when_enabled(monkeypatch, tmp_path):
@@ -374,8 +375,8 @@ def test_notify_radar_after_game_uses_telegram_when_enabled(monkeypatch, tmp_pat
     bot.notify_radar_after_game("token", cfg)
 
     assert len(notifications) == 1
-    assert "1 of 2 bots online are stronger" in notifications[0]
-    assert "Next: NearBot 2010" in notifications[0]
+    assert "Stronger than 50% of the bots online" in notifications[0]
+    assert "Next to pass: NearBot 2010" in notifications[0]
 
 
 def test_notify_radar_after_game_skips_when_notifications_disabled(monkeypatch, tmp_path):
