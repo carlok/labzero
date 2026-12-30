@@ -324,15 +324,19 @@ new IntersectionObserver(([entry]) => { seen = entry.isIntersecting; if (seen) l
 
 // Follow one game to its end. Lichess sends the whole game so far, then each new
 // move, three moves late: https://lichess.org/api#tag/Games/operation/streamGame
+const SILENCE = 240;  // seconds; longer than anybody may think in these games
 let shown = false;
 async function follow(id, signal) {
   const answer = await fetch("https://lichess.org/api/stream/game/" + id, { signal });
   if (!answer.ok) throw new Error(answer.status);
   const reader = answer.body.pipeThrough(new TextDecoderStream()).getReader();
-  let half = "", over = false, live = false, position = "";
+  let half = "", over = false, live = false, position = "", silent = 0;
   moves = [];
   for (;;) {
-    const { done, value } = await reader.read();
+    // After a lost connection, for example when the computer has slept, nothing would ever come.
+    clearTimeout(silent);
+    silent = setTimeout(() => stream.abort(), 1000 * SILENCE);
+    const { done, value } = await reader.read().finally(() => clearTimeout(silent));
     signal?.throwIfAborted();  // a move may still have been on its way when somebody paused
     if (done) return over;
     const lines = (half + value).split("\n");
@@ -348,6 +352,7 @@ async function follow(id, signal) {
         last = news;
       }
       over = Boolean(news.status) && !/created|started/.test(news.status.name);
+      if (over) ended = news;
       if (over && live) react({ "LabZero won.": "happy", "LabZero lost.": "sad", "It ended in a draw.": "even" }[result(news)] ?? "", 180);
       $("h-game").textContent = over ? "The last game" : "Playing now";
       $("game-text").textContent = over ? result(news) : "Live, 3 moves behind";
@@ -367,29 +372,61 @@ async function follow(id, signal) {
 }
 
 // Rating, state and game of the bot. Without an answer the page keeps its fixed text.
-const ask = async (path) => {
+let stream = new AbortController(), paused = false;
+// Lichess wants one request at a time.
+let turn = Promise.resolve();
+const inTurn = (work) => turn = turn.catch(() => {}).then(work);
+const ask = (path) => inTurn(async () => {
   const answer = await fetch("https://lichess.org/api/" + path, { headers: { Accept: "application/json" } });
   if (!answer.ok) throw new Error(answer.status);
   return answer.json();
-};
+});
 const chart = import("./rating.js").then(({ start }) => start($("ratings"))).catch((e) => console.info("No rating chart:", e.message));
-async function rating() {
-  const blitz = (await ask("user/LabZeroBot0")).perfs.blitz;
-  setElo(blitz.rating);
-  $("rating-note").textContent = `Today, after ${blitz.games.toLocaleString("en")} rated 3+2 games, nearly all against other bots.`;
-  chart.then((c) => c?.update());
+
+// The rating, the number of games and the chart. They are asked for when the page opens or
+// is looked at again, when a game begins or ends, and every two minutes. After a game Lichess
+// needs a moment to count it and some minutes to list it, so until then we ask more often.
+const PAUSES = [3, 5, 10, 20, 30, 60];
+let counted = 0, expected = 0, refreshed = 0, again = 0, busy = false, ended = null;
+async function refresh(tries = 0) {
+  clearTimeout(again);
+  if (busy || paused || document.hidden) return;
+  busy = true;
+  let complete = false;
+  try {
+    const blitz = (await ask("user/LabZeroBot0")).perfs.blitz;
+    // An older answer would take back what the end of the game has already shown.
+    if (blitz.games >= expected || tries >= PAUSES.length) {
+      counted = expected = blitz.games;
+      setElo(blitz.rating);
+      $("rating-note").textContent = `Today, after ${blitz.games.toLocaleString("en")} rated 3+2 games, nearly all against other bots.`;
+      const drawn = await chart;
+      complete = !drawn || await inTurn(() => drawn.update(blitz.games, ended));
+      refreshed = Date.now();
+    }
+  } catch (e) {
+    console.info("No new figures from Lichess:", e.message);
+    tries = PAUSES.length - 1;  // it asks to wait a minute when it is busy
+  }
+  busy = false;
+  if (!complete && tries < PAUSES.length) again = setTimeout(refresh, 1000 * PAUSES[tries], tries + 1);
 }
-let stream = new AbortController();
-let paused = false;
-document.addEventListener("visibilitychange", () => { if (document.hidden) { stream.abort(); quiet(); } });
+refresh();
+setInterval(() => { if (Date.now() - refreshed > 110_000) refresh(); }, 120_000);
+const back = () => { if (Date.now() - refreshed > 15_000) refresh(); };
+
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) return back();
+  stream.abort();
+  quiet();
+});
 $("pause").addEventListener("click", () => {
   paused = !paused;
   $("pause").textContent = paused ? "Resume" : "Pause";
-  if (paused) {
-    stream.abort();
-    quiet();
-    $("game-text").textContent = "Paused";
-  }
+  if (!paused) return back();
+  stream.abort();
+  quiet();
+  $("game-text").textContent = "Paused";
 });
 // Nothing is loaded while the page is hidden or the visitor has paused it.
 const wanted = () => new Promise((go) => {
@@ -404,22 +441,26 @@ const wanted = () => new Promise((go) => {
   check();
 });
 async function lichess() {
-  for (let finished = "", first = true; ; first = false) {
-    let wait = 20;
+  for (let finished = "", current = ""; ;) {
+    let wait = 10;
     try {
       await wanted();
       const [now] = await ask("users/status?ids=LabZeroBot0&withGameIds=true");
       $("dot").classList.toggle("on", Boolean(now.online));
       $("live-text").textContent = now.playing ? "The bot is playing right now." : now.online ? "The bot is online and waiting for a game." : "The bot is offline at the moment.";
       $("watch").hidden = !now.playing;
-      if (first) await rating();
       const id = now.playingId ?? (finished || (await ask("user/LabZeroBot0/current-game?moves=false")).id);
       if (id !== finished) {
         $("game").hidden = false;
         stream = new AbortController();
+        if (current && id !== current) refresh();
+        current = id;
         if (await follow(id, stream.signal)) {
+          if (now.playing) expected = counted + 1;
           finished = id;
-          await rating();
+          $("live-text").textContent = "The bot is online and waiting for a game.";
+          $("watch").hidden = true;
+          refresh();
         }
       }
     } catch (e) {
@@ -465,3 +506,4 @@ async function blog() {
   }
 }
 blog();
+setInterval(() => { if (!document.hidden) blog(); }, 3_600_000);

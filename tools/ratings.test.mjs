@@ -25,3 +25,9 @@ test("new games arrive oldest first, without those that did not count", async (t
   asked.mock.mockImplementation(async () => new Response("", { status: 429 }));
   await assert.rejects(newer(100), /429/);
 });
+
+test("a game's last message in the live stream gives the same entry as the list", () => {
+  const players = { white: { user: { name: "Mithandros", id: "mithandros" }, rating: 2731, ratingDiff: 0 }, black: { user: { name: "LabZeroBot0", id: "labzerobot0" }, rating: 2735, ratingDiff: 0 } };
+  const message = { id: "fBfVEaJt", rated: true, perf: "blitz", createdAt: 1798650237507, fen: "8/8/4k3/5p2/3P4/1K6/8/8 b - - 0 59", status: { id: 34, name: "draw" }, players };
+  assert.deepEqual(record(message), ["fBfVEaJt", 1798650237, 2735, .5, "b", "Mithandros", 2731]);
+});
