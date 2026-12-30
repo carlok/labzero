@@ -851,6 +851,10 @@ def test_save_pgn_writes_players_elos_titles_and_result(tmp_path):
         ({"winner": "black", "status": "resign"}, "0-1"),
         ({"status": "draw"}, "1/2-1/2"),
         ({"status": "stalemate"}, "1/2-1/2"),
+        ({"status": "insufficientMaterialClaim"}, "1/2-1/2"),
+        ({"status": "outoftime"}, "1/2-1/2"),  # the other side could not have won
+        ({"status": "aborted"}, "*"),
+        ({"status": "started"}, "*"),
         ({}, "*"),
     ],
 )
@@ -875,6 +879,16 @@ def test_claimable_repetition_is_not_terminal_without_lichess_status():
 def test_is_game_terminal_honors_lichess_timeout():
     board = chess.Board()
     assert bot.is_game_terminal(board, {"status": "outoftime", "winner": "white"})
+
+
+@pytest.mark.parametrize("status", ["insufficientMaterialClaim", "variantEnd", "aWordLichessAddsLater"])
+def test_every_status_but_created_and_started_ends_the_game(status):
+    assert bot.is_game_terminal(chess.Board(), {"status": status})
+
+
+@pytest.mark.parametrize("status", ["created", "started", None])
+def test_a_running_game_is_not_terminal(status):
+    assert not bot.is_game_terminal(chess.Board(), {"status": status})
 
 
 def test_should_claim_available_draw_on_low_time(tmp_path):
@@ -1362,6 +1376,53 @@ def test_play_game_reconnects_after_transient_stream_drop(monkeypatch, tmp_path)
 
     assert posted == [("game1", "e7e5")]
     assert state.active_count() == 0
+
+
+def stream_delays(monkeypatch, connect, wanted):
+    """The waits between connections to a game, until there are as many as wanted."""
+    state = bot.RuntimeState()
+    delays: list[float] = []
+
+    def sleep(delay):
+        delays.append(delay)
+        if len(delays) == wanted:
+            state.stop.set()
+
+    monkeypatch.setattr(bot.time, "sleep", sleep)
+    monkeypatch.setattr(bot, "bot_game_stream", connect)
+    list(bot.resilient_bot_game_stream("token", "game1", state))
+    return delays
+
+
+def test_game_stream_that_brings_nothing_new_is_asked_less_and_less(monkeypatch):
+    same = {"type": "gameFull", "state": {"moves": "e2e4", "status": "started"}}
+    delays = stream_delays(monkeypatch, lambda token, game_id: iter([same]), 9)
+    assert delays == sorted(delays)
+    assert delays[0] <= 2 and delays[-1] == 60
+
+
+def test_game_stream_waits_a_minute_when_lichess_keeps_refusing(monkeypatch):
+    def refused(token, game_id):
+        raise bot.ApiError("HTTP 429 Too Many Requests")
+
+    assert stream_delays(monkeypatch, refused, 9)[-1] == 60
+
+
+def test_game_stream_comes_back_quickly_after_a_network_failure(monkeypatch):
+    def failed(token, game_id):
+        raise bot.urllib.error.URLError("no route")
+
+    assert max(stream_delays(monkeypatch, failed, 9)) <= 10
+
+
+def test_game_stream_waits_little_again_after_a_new_move(monkeypatch):
+    moves: list[str] = []
+
+    def progress(token, game_id):
+        moves.append("e2e4")
+        yield {"type": "gameState", "moves": " ".join(moves), "status": "started"}
+
+    assert max(stream_delays(monkeypatch, progress, 6)) <= 2
 
 
 def test_play_game_counts_quota_only_when_pending_bot_game_starts(monkeypatch, tmp_path):

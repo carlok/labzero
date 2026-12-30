@@ -1279,7 +1279,8 @@ def pgn_result(board: chess.Board, game_state: dict[str, Any]) -> str:
     if winner == "black":
         return "0-1"
     status = str(game_state.get("status") or "")
-    if status in {"draw", "stalemate"}:
+    # Out of time without a winner: the other side did not have the pieces to win.
+    if status in {"draw", "stalemate", "insufficientMaterialClaim", "outoftime", "timeout"}:
         return "1/2-1/2"
     # Claimable draws (threefold, fifty-move) are not terminal on Lichess until claimed.
     if board.is_game_over(claim_draw=False):
@@ -1427,14 +1428,14 @@ def should_accept_draw_offer(
     return False
 
 
-TERMINAL_GAME_STATUSES = frozenset(
-    {"mate", "resign", "draw", "stalemate", "timeout", "outoftime", "aborted", "noStart", "cheat", "unknownFinish"}
-)
+# Lichess has many words for the end of a game and adds new ones; these two are all
+# it has for a game that goes on.
+RUNNING_GAME_STATUSES = frozenset({"created", "started"})
 
 
 def is_game_terminal(board: chess.Board, game_state: dict[str, Any]) -> bool:
     status = terminal_status(game_state)
-    if status in TERMINAL_GAME_STATUSES:
+    if status and status not in RUNNING_GAME_STATUSES:
         return True
     # Claimable draws (threefold, fifty-move) are not terminal on Lichess until claimed.
     return board.is_game_over(claim_draw=False)
@@ -1779,29 +1780,31 @@ def finish_played_game(
 
 
 def resilient_bot_game_stream(token: str, game_id: str, state: RuntimeState) -> Any:
-    reconnects = 0
+    """The events of a game. A lost connection is made again, after longer and longer
+    waits as long as it brings nothing new."""
+    attempts = 0
+    seen: tuple[Any, Any] | None = None
     while not state.stop.is_set():
+        longest = 60.0  # what Lichess asks for after HTTP 429
         try:
-            saw_event = False
             for event in bot_game_stream(token, game_id):
-                saw_event = True
-                reconnects = 0
+                if event.get("type") in ("gameFull", "gameState"):
+                    now = event.get("state", event)
+                    if (now.get("moves"), now.get("status")) != seen:
+                        seen = (now.get("moves"), now.get("status"))
+                        attempts = 0
                 yield event
-            if saw_event:
-                log("API", f"{game_id} game stream ended; reconnecting", Color.GRAY)
-            else:
-                log("API", f"{game_id} game stream ended without events; reconnecting", Color.GRAY)
+            reason = "the stream ended"
         except Exception as exc:
             if not is_transient_network_error(exc):
                 raise
-            reconnects += 1
-            delay = min(10.0, 1.5 * reconnects)
-            log(
-                "API",
-                f"{game_id} game stream reconnect {reconnects} after: {describe_error(exc)}",
-                Color.GRAY,
-            )
-            time.sleep(delay)
+            reason = describe_error(exc)
+            if not (isinstance(exc, ApiError) and "HTTP 429" in str(exc)):
+                longest = 10.0  # our clock is running
+        delay = min(longest, 1.5 * 2 ** min(attempts, 6))
+        attempts += 1
+        log("API", f"{game_id} game stream reconnect {attempts} in {delay:.0f} s: {reason}", Color.GRAY)
+        time.sleep(delay)
 
 
 def try_abort(token: str, game_id: str) -> bool:
