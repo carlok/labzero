@@ -55,8 +55,16 @@ A change is judged by a match between the old and the new engine:
 
 ```bash
 cargo run --release -p labzero-tools --bin matchrun -- --a NEW --b OLD \
-  --openings tools/release_openings.epd --games 1000 --conc 8 --bank 1500 --inc 15
+  --openings tools/real_openings.epd --games 1000 --conc 8 --bank 1500 --inc 15
 ```
+
+`tools/real_openings.epd` holds 20,000 level positions from real play, each with
+different pawns. The 1,178 random ones in `tools/release_openings.epd` stay as a second
+test: they flatter new networks, probably because those learned from games with such
+openings.
+
+`labzero bench` searches 24 positions and prints the nodes and the speed. The node
+count must be the same in every build of the same source.
 
 New versions go through the [release checks](../results/release_checks.md). How the
 published figures are measured is explained under [strength](../strength.md).

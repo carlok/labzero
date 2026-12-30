@@ -72,7 +72,8 @@ plus a reserve for the game.
 | Tool | Use |
 |------|-----|
 | `tools/src/bin/matchrun.rs` | matches on a clock or at fixed nodes, paired statistics, SPRT, SPSA |
-| `tools/src/bin/datagen.rs` | self-play training data |
+| `tools/src/bin/datagen.rs` | self-play training data, from random openings and real positions |
+| `scripts/make-openings.py` | picks starting positions from public evaluated positions |
 | `tools/src/bin/prep.rs` | convert evaluated positions |
 | `tools/src/bin/bookgen.rs` | opening book from our own searches |
 | `engine/src/polyglot.rs` | reads Polyglot books: set `BookFile` to a `.bin` file and `OwnBook` to true |
