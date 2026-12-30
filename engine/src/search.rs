@@ -1098,9 +1098,11 @@ impl Searcher {
         };
         let mut best_move = None;
         let mut searched = 0;
+        let lone_king = board.color_bb(board.stm).count_ones() == 1;
         while let Some(mv) = picker.next(self, board, ply) {
             if best > -MATE_BOUND {
-                if !in_check && mv.promotion.is_none() {
+                // A lone king may take the last piece that could mate it: always look.
+                if !in_check && mv.promotion.is_none() && !lone_king {
                     let gain = futility + SEE_VALUES[Self::victim(board, mv)];
                     if gain <= alpha {
                         best = best.max(gain);

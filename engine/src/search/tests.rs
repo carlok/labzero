@@ -116,3 +116,13 @@ fn check_evasions_know_the_attacked_squares() {
     s.qsearch::<false>(&mut b, 0, -1, 0);
     assert_eq!(s.stack[PAD].threats, b.attack_map(b.stm.opposite()));
 }
+
+/// Black is far behind, but takes the last piece: a draw, however little it wins.
+#[test]
+fn a_lone_king_may_always_take_the_last_piece() {
+    let mut b = Board::from_fen("8/8/8/8/8/6K1/1k6/R7 b - - 0 1").unwrap();
+    let mut s = Searcher::standalone(1);
+    s.think(&b, SearchLimits::fixed(1), None);
+    s.tt.clear();
+    assert_eq!(s.qsearch::<false>(&mut b, 0, -100, -99), 0);
+}
