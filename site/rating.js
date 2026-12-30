@@ -19,6 +19,19 @@ export function record({ id, createdAt, winner, players }) {
 // and are missing from its own number of games as well.
 const counted = ({ players }) => players.white.ratingDiff !== undefined || players.black.ratingDiff !== undefined;
 
+// `games` with `more` after them. Lichess lists a game some minutes after it has counted it.
+// Until then the newest point has only the rating, and no game: its id is null.
+export function joined(games, more, total, rating) {
+  const all = [...games.filter(([id]) => id), ...more];
+  return all.length < total ? [...all, [null, Math.floor(Date.now() / 1000), rating]] : all;
+}
+
+// The rating of the first 38 games was provisional. The chart begins after them, and
+// Lichess does not count them for the highest rating either.
+const SETTLED = Date.parse("2026-06-28T10:36Z") / 1000;
+const settled = (game) => game[1] >= SETTLED;
+export const highest = (games) => Math.max(...games.filter(settled).map((game) => game[2]));
+
 export async function newer(seconds) {
   const query = `rated=true&perfType=blitz&moves=false&tags=false&since=${(seconds + 1) * 1000}`;
   const answer = await fetch(`https://lichess.org/api/games/user/${BOT}?${query}`, { headers: { Accept: "application/x-ndjson" } });
@@ -37,8 +50,9 @@ export async function start(root) {
   const svg = $("svg"), graph = $(".graph"), slider = $("input"), [all, last] = root.querySelectorAll(".switch button");
   const answer = await fetch("ratings.json");
   if (!answer.ok) throw new Error(answer.status);
-  const games = await answer.json();
-  let from = 0, picked = games.length - 1, held = false, asking = false, place;
+  let games = await answer.json();
+  const first = Math.max(0, games.findIndex(settled));
+  let from = first, recent = false, picked = games.length - 1, held = false, asking = false, place;
 
   const add = (tag, attributes, text) => {
     const e = document.createElementNS("http://www.w3.org/2000/svg", tag);
@@ -65,10 +79,10 @@ export async function start(root) {
       add("path", { class: "grid", d: `M${left} ${y(r)}H${right}` });
       add("text", { x: left - .5 * rem, y: y(r), class: "side" }, r);
     }
-    const first = add("text", { x: left, y: bottom + 1.2 * rem }, `Game ${from + 1}`).getComputedTextLength();
+    const start = add("text", { x: left, y: bottom + 1.2 * rem }, `Game ${from + 1}`).getComputedTextLength();
     const every = step((4 * rem * (end - from)) / (right - left));
     for (let n = Math.ceil((from + 1) / every) * every; n <= end + 1; n += every) {
-      if (x(n - 1) - left > first + 1.5 * rem) add("text", { x: x(n - 1), y: bottom + 1.2 * rem, class: "below" }, n);
+      if (x(n - 1) - left > start + 1.5 * rem) add("text", { x: x(n - 1), y: bottom + 1.2 * rem, class: "below" }, n);
     }
 
     // Under the axis: the days, each as wide as its games. Months, if the days are too narrow.
@@ -128,9 +142,10 @@ export async function start(root) {
     const [id, , rating, points, colour, opponent, theirs] = games[i];
     const change = i ? rating - games[i - 1][2] : 0;
     const result = ["loss", "draw", "win"][2 * points];
-    const text = `after game ${i + 1}, ${day(games[i])}: a ${result} with ${colour === "w" ? "White" : "Black"} against ${opponent} (${theirs}), ${change > 0 ? "+" : change < 0 ? "−" : "±"}${Math.abs(change)}.`;
+    const text = !id ? "now. Lichess has not listed the newest game yet." : `after game ${i + 1}, ${day(games[i])}: a ${result} with ${colour === "w" ? "White" : "Black"} against ${opponent} (${theirs}), ${change > 0 ? "+" : change < 0 ? "−" : "±"}${Math.abs(change)}.`;
     $(".picked b").textContent = rating;
     $(".picked span").textContent = text;
+    $(".picked a").hidden = !id;
     $(".picked a").href = "https://lichess.org/" + id + (colour === "b" ? "/black" : "");
     slider.value = i + 1;
     slider.setAttribute("aria-valuetext", `${rating} ${text}`);
@@ -139,8 +154,13 @@ export async function start(root) {
 
   function table() {
     const rows = new Map();
-    for (const game of games) {
-      const key = day(game), row = rows.get(key) ?? rows.set(key, { games: 0, won: 0, drawn: 0, lost: 0 }).get(key);
+    for (const game of games.slice(first)) {
+      const key = day(game);
+      if (!game[0]) {
+        if (rows.has(key)) rows.get(key).rating = game[2];
+        continue;
+      }
+      const row = rows.get(key) ?? rows.set(key, { games: 0, won: 0, drawn: 0, lost: 0 }).get(key);
       row.games++;
       row[["lost", "drawn", "won"][2 * game[3]]]++;
       row.rating = game[2];
@@ -152,15 +172,16 @@ export async function start(root) {
     }));
   }
 
-  const show = (first) => {
-    from = Math.max(0, first);
-    all.setAttribute("aria-pressed", String(!first));
-    last.setAttribute("aria-pressed", String(Boolean(first)));
+  const show = (few) => {
+    recent = few;
+    from = recent ? Math.max(first, games.length - LAST) : first;
+    all.setAttribute("aria-pressed", String(!recent));
+    last.setAttribute("aria-pressed", String(recent));
     draw();
   };
-  all.addEventListener("click", () => show(0));
-  last.addEventListener("click", () => show(games.length - LAST));
-  if (games.length <= LAST) all.parentElement.hidden = true;
+  all.addEventListener("click", () => show(false));
+  last.addEventListener("click", () => show(true));
+  if (games.length - first <= LAST) all.parentElement.hidden = true;
 
   // A click keeps the game, so that the mouse can go to the link without changing it.
   const point = (event) => pick(place.index(event.clientX - graph.getBoundingClientRect().left));
@@ -176,24 +197,26 @@ export async function start(root) {
   draw();
 
   return {
-    // Called with the number of games that Lichess counts. Tells whether the chart has them
-    // all: Lichess lists a finished game up to some minutes after it has counted it. If only
-    // the game the page has just shown is missing, `ended` is its last message, with all we need.
-    async update(total, ended) {
-      if (asking || games.length >= total) return games.length >= total;
+    highest: () => highest(games),
+    // Called with the number of games that Lichess counts and the rating after them. Tells
+    // whether the chart has them all. If only the game the page has just shown is missing,
+    // `ended` is its last message, with all we need.
+    async update(total, rating, ended) {
+      const known = games.filter(([id]) => id);
+      if (asking || known.length >= total) return known.length >= total;
       asking = true;
-      try {
-        const last = games.at(-1)[1];
-        const enough = total === games.length + 1 && ended?.rated && ended.perf === "blitz" && counted(ended) && ended.createdAt / 1000 > last + 1;
-        const more = enough ? [record(ended)] : await newer(last);
-        if (!more.length) return false;
+      const grow = (more) => {
         const newest = picked === games.length - 1;
-        games.push(...more);
+        games = joined(games, more, total, rating);
         if (newest) picked = games.length - 1;
-        if (from) from = Math.max(0, games.length - LAST);
         table();
-        draw();
-        return games.length >= total;
+        show(recent);
+      };
+      try {
+        const last = known.at(-1)[1];
+        const enough = total === known.length + 1 && ended?.rated && ended.perf === "blitz" && counted(ended) && ended.createdAt / 1000 > last + 1;
+        grow(enough ? [record(ended)] : await newer(last).catch((e) => { grow([]); throw e; }));
+        return games.length >= total && Boolean(games.at(-1)[0]);
       } finally {
         asking = false;
       }

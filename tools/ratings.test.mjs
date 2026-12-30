@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { newer, record, step } from "../site/rating.js";
+import { highest, joined, newer, record, step } from "../site/rating.js";
 
 const bot = { user: { name: "LabZeroBot0", id: "labzerobot0" }, rating: 2700, ratingDiff: 6 };
 const other = { user: { name: "Other", id: "other" }, rating: 2800, ratingDiff: -5 };
@@ -30,4 +30,19 @@ test("a game's last message in the live stream gives the same entry as the list"
   const players = { white: { user: { name: "Mithandros", id: "mithandros" }, rating: 2731, ratingDiff: 0 }, black: { user: { name: "LabZeroBot0", id: "labzerobot0" }, rating: 2735, ratingDiff: 0 } };
   const message = { id: "fBfVEaJt", rated: true, perf: "blitz", createdAt: 1798650237507, fen: "8/8/4k3/5p2/3P4/1K6/8/8 b - - 0 59", status: { id: 34, name: "draw" }, players };
   assert.deepEqual(record(message), ["fBfVEaJt", 1798650237, 2735, .5, "b", "Mithandros", 2731]);
+});
+
+const stored = (id, rating, day = "2026-12-30") => [id, Date.parse(day) / 1000, rating, .5, "w", "Other", 2800];
+test("a game that Lichess has counted but not listed is a point with the rating only", () => {
+  const known = [stored("a", 2743), stored("b", 2750)];
+  const waiting = joined(known, [], 3, 2753);
+  assert.deepEqual(waiting.map(([id, , rating]) => [id, rating]), [["a", 2743], ["b", 2750], [null, 2753]]);
+  assert.deepEqual(joined(waiting, [], 3, 2753).length, 3, "it is not added twice");
+  assert.deepEqual(joined(waiting, [stored("c", 2753)], 3, 2753).map(([id]) => id), ["a", "b", "c"], "the game takes its place");
+  assert.deepEqual(joined(waiting, [stored("c", 2753)], 4, 2751).map(([id, , rating]) => [id, rating]).slice(2), [["c", 2753], [null, 2751]]);
+  assert.deepEqual(joined(known, [], 2, 2750), known);
+});
+test("the highest rating leaves out the provisional ones of the first days", () => {
+  assert.equal(highest([stored("a", 3018, "2026-06-27"), stored("b", 2767), stored("c", 2753)]), 2767);
+  assert.equal(highest([stored("a", 2767), [null, Date.parse("2026-12-31") / 1000, 2770]]), 2770);
 });

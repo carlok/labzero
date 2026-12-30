@@ -383,6 +383,9 @@ const ask = (path) => inTurn(async () => {
 });
 const chart = import("./rating.js").then(({ start }) => start($("ratings"))).catch((e) => console.info("No rating chart:", e.message));
 
+const peak = (drawn) => { if (drawn) $("highest").textContent = `, highest so far ${drawn.highest()}`; };
+chart.then(peak);
+
 // The rating, the number of games and the chart. They are asked for when the page opens or
 // is looked at again, when a game begins or ends, and every two minutes. After a game Lichess
 // needs a moment to count it and some minutes to list it, so until then we ask more often.
@@ -401,7 +404,8 @@ async function refresh(tries = 0) {
       setElo(blitz.rating);
       $("rating-note").textContent = `Today, after ${blitz.games.toLocaleString("en")} rated 3+2 games, nearly all against other bots.`;
       const drawn = await chart;
-      complete = !drawn || await inTurn(() => drawn.update(blitz.games, ended));
+      complete = !drawn || await inTurn(() => drawn.update(blitz.games, blitz.rating, ended));
+      peak(drawn);
       refreshed = Date.now();
     }
   } catch (e) {
