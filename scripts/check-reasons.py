@@ -3,7 +3,9 @@
 
 Asks LabZero "why" in every position of the exam, then lets Stockfish repeat each
 experiment LabZero did. A reason is true if the effect goes the same way and is at
-least 5 points of 100. Stockfish is only the judge; nothing from it goes into LabZero.
+least 5 points of 100. Where LabZero has no reason it may say that another move would do
+as well; that is true if the two are less than 5 points apart, and is counted by itself.
+Stockfish is only the judge; nothing from it goes into LabZero.
 
     scripts/check-reasons.py --engine target/release/labzero --out reasons.json
 
@@ -88,7 +90,7 @@ class Judge:
             return value - self.points(start, side, others) if others else 100.0
         if kind in ("threat", "taken", "better"):
             return self.points(line, side) - value
-        if kind in ("meets", "instead"):
+        if kind in ("meets", "instead", "also"):
             return value - self.points(line, side)
         if kind == "relies":
             return self.points(chess.Board(reason["fen"]), side) - self.points(line, side)
@@ -151,7 +153,10 @@ def main() -> None:
         answer["judge"] = value = judge.points(after(answer["fen"], answer["move"]), board.turn)
         for reason in answer["reasons"]:
             reason["effect"] = judge.effect(answer, reason, value)
-            reason["true"] = reason["effect"] >= NEEDED
+            if reason["kind"] == "also":
+                reason["true"] = abs(reason["effect"]) < NEEDED
+            else:
+                reason["true"] = reason["effect"] >= NEEDED
         with lock:
             answers.append(answer)
             if len(answers) % 100 == 0:
@@ -164,8 +169,10 @@ def main() -> None:
     if args.out:
         Path(args.out).write_text(json.dumps(answers))
 
-    reasons = [r for a in answers for r in a["reasons"]]
-    print(f"{len(answers)} positions, {sum(bool(a['reasons']) for a in answers)} with a reason, {len(reasons)} reasons")
+    also = [r for a in answers for r in a["reasons"] if r["kind"] == "also"]
+    reasons = [r for a in answers for r in a["reasons"] if r["kind"] != "also"]
+    silent = sum(not a["reasons"] for a in answers)
+    print(f"{len(answers)} positions, {len(answers) - silent - len(also)} with a reason, {len(reasons)} reasons")
     print("\n| Reason | Given | True | LabZero expected |\n|---|---:|---:|---:|")
     for kind, name in [*NAMES.items(), (None, "**All**")]:
         some = [r for r in reasons if kind in (None, r["kind"])]
@@ -176,6 +183,7 @@ def main() -> None:
         some = [r for r in reasons if low <= r["sure"] < high]
         if some:
             print(f"| {low:.0%} to {min(high, 1):.0%} | {len(some)} | {share(some)} |")
+    print(f"\nNo reason, but another move would do as well: {len(also)}, true {share(also)}. Silent: {silent}.")
 
 
 if __name__ == "__main__":

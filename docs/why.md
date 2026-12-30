@@ -58,6 +58,7 @@ again, and compares the result with the move it is explaining.
 | No other move comes close | we play the next best move |
 | It relies on the knight on … | that piece is taken off the board: is the move still good? |
 | … was better | for a given move: we play the best one instead |
+| … would do as well | said when there is no other reason: the other move must make next to no difference |
 
 Results are in points of 100: 100 is a certain win, 50 a certain draw. Every experiment
 is done twice, the second time with four times as many positions, and both must point the
@@ -65,9 +66,9 @@ same way. From the size of the effect in both, LabZero works out the probability
 reason is true. It stays silent below 80%.
 
 When a capture is involved it also says what it wins, such as "a knight for a pawn". That is
-counted from the exchanges on that square. In 160 practice cases Stockfish's own line won
-at least as much, give or take a pawn, in 96%. Moves given "for example" are LabZero's own
-main line, not a tested claim.
+counted from the exchanges on that square, less what the explained move took itself. In 250
+practice cases Stockfish's own line won at least as much, give or take a pawn, in 95%. Moves
+given "for example" are LabZero's own main line, not a tested claim.
 
 ## How often is it wrong?
 
@@ -101,7 +102,10 @@ less certain: with 72 reasons, 90.3% could also be 81% or 95%.
 | 95% to 98% | 375 | 95.7% |
 | 98% or more | 657 | 99.1% |
 
-**It is often silent.** In 264 of the 1,000 positions no reason passed.
+**Sometimes there is no reason.** In 264 of the 1,000 positions none passed. In 217 of them
+LabZero says instead that another move would do as well, and in 98.6% of those Stockfish
+finds less than 5 points between the two moves. These answers are not counted as reasons
+above. In the other 47 positions it says nothing.
 
 **The tests make the difference.** On 160 practice positions, reasons given without any test
 were true 37% of the time, and with a single test 79%.
@@ -116,6 +120,24 @@ dull one. Reasons about plans, pawn structure or the safety of the king are not 
 yet.
 
 Repeat it with `scripts/check-reasons.py`.
+
+## How good is the game review?
+
+A review looks at every move, then explains up to six turning points, the most expensive
+first. Checked on 60 public Lichess games that played no part in building it (rapid and
+blitz, players rated 1090 to 2190, 1620 on average), with Stockfish judging all moves:
+
+| | |
+|---|---:|
+| Turning points shown | 231, about four per game |
+| Really cost at least 5 points of 100 | 92% |
+| Games where the biggest mistake was found | 54 of 59 |
+| Moves that cost 25 points or more, found | 89% |
+| Blunders by Lichess's definition (15 points or more), found | 68% |
+| Mistakes by Lichess's definition (10 points or more), found | 50% |
+
+So what it shows is nearly always worth looking at, but it is not a complete list. It leaves
+out what it is not sure about, and everything after the sixth turning point.
 
 ## What is new here, and what is not
 

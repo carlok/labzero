@@ -59,10 +59,12 @@ pub enum Kind {
     Better,
     /// How the opponent punishes that mistake.
     Allows,
+    /// Another move is about as good. Said when there is no other reason.
+    Also,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 9] = [
+    pub const ALL: [Kind; 10] = [
         Kind::Mate,
         Kind::Only,
         Kind::Threat,
@@ -72,6 +74,7 @@ impl Kind {
         Kind::Relies,
         Kind::Better,
         Kind::Allows,
+        Kind::Also,
     ];
 
     pub fn name(self) -> &'static str {
@@ -85,6 +88,7 @@ impl Kind {
             Kind::Relies => "relies",
             Kind::Better => "better",
             Kind::Allows => "allows",
+            Kind::Also => "also",
         }
     }
 }
@@ -342,8 +346,19 @@ impl Trial {
 }
 
 /// How likely a reason is to be true. A logistic regression on 5,171 reasons that
-/// Stockfish checked by repeating the experiment (docs/why.md).
+/// Stockfish checked by repeating the experiment (docs/why.md). `Also` claims the
+/// opposite of all others, no difference, and has one of its own from 384 cases.
 fn certainty(kind: Kind, trial: &Trial, pieces: u32) -> f64 {
+    if kind == Kind::Also {
+        let gap = |t: (f64, f64)| (t.0 - t.1).abs();
+        let gap = gap(trial.first).max(gap(trial.second));
+        let sum = 3.06 - 0.31 * gap - 1.06 * (f64::from(pieces) / 16.0 - 1.0);
+        return if gap < 6.0 {
+            1.0 / (1.0 + (-sum).exp())
+        } else {
+            0.0
+        };
+    }
     let start = match kind {
         Kind::Better => -1.44,
         Kind::Allows => -1.52,
@@ -353,7 +368,7 @@ fn certainty(kind: Kind, trial: &Trial, pieces: u32) -> f64 {
         Kind::Meets => -1.83,
         Kind::Instead => -1.93,
         Kind::Relies => -1.98,
-        Kind::Mate => return 1.0,
+        Kind::Mate | Kind::Also => return 1.0,
     };
     let first = (trial.first.0 - trial.first.1).abs();
     let second = (trial.second.0 - trial.second.1).abs();
@@ -458,7 +473,7 @@ pub fn explain(
             case.add(Kind::Better, text, fen.clone(), vec![best], t);
             mistake = !case.reasons.is_empty();
             if let Some(r) = reply.filter(|_| mistake) {
-                let mut then = wins(&next, r, "wins");
+                let mut then = wins(&next, r, "wins", captured(board, mv));
                 if then.is_empty() && line.first() == Some(&r) {
                     then = example(&after(&next, r), &line[1..]);
                 }
@@ -497,11 +512,15 @@ pub fn explain(
         if want(&[Kind::Meets]) && !board.in_check(board.stm) {
             case.meets(board, them, &base, n);
         }
-        if want(&[Kind::Only, Kind::Instead]) {
-            case.others(board, mv, us, &base, n);
+        let mut rival = None;
+        if want(&[Kind::Only, Kind::Instead, Kind::Also]) {
+            rival = case.others(board, mv, us, &base, n);
         }
         if want(&[Kind::Relies]) {
             case.relies(board, mv, &name, n);
+        }
+        if let Some(m) = rival.filter(|_| case.reasons.is_empty()) {
+            case.also(board, m, &base, n);
         }
     }
 
@@ -517,13 +536,18 @@ pub fn explain(
     (!lab.stopped()).then_some(answer)
 }
 
+/// What the move takes.
+fn captured(board: &Board, mv: Move) -> Option<PieceKind> {
+    match mv.kind {
+        MoveKind::EnPassant => Some(PieceKind::Pawn),
+        _ => board.piece_at(mv.to).map(|p| p.kind),
+    }
+}
+
 /// What each side takes when both keep taking on the square of `mv`, always with the least
 /// valuable piece, until it does not pay; and what that is worth to the side that starts.
 fn exchange(board: &Board, mv: Move) -> (i32, Vec<PieceKind>, Vec<PieceKind>) {
-    let mut ours: Vec<PieceKind> = match mv.kind {
-        MoveKind::EnPassant => vec![PieceKind::Pawn],
-        _ => board.piece_at(mv.to).map(|p| p.kind).into_iter().collect(),
-    };
+    let mut ours: Vec<PieceKind> = captured(board, mv).into_iter().collect();
     let mut gain: i32 = ours.iter().map(|k| SEE_VALUES[k.index()]).sum();
     let mut theirs = Vec::new();
     let next = after(board, mv);
@@ -540,11 +564,16 @@ fn exchange(board: &Board, mv: Move) -> (i32, Vec<PieceKind>, Vec<PieceKind>) {
 }
 
 /// ", which wins a knight for a pawn" if the exchanges on that square win something.
-fn wins(board: &Board, mv: Move, verb: &str) -> String {
+/// `paid` is what the side to move has just lost: taking it back wins nothing.
+fn wins(board: &Board, mv: Move, verb: &str, paid: Option<PieceKind>) -> String {
     if mv.promotion.is_some() || board.piece_at(mv.to).is_none() {
         return String::new();
     }
-    let (gain, mut ours, mut theirs) = exchange(board, mv);
+    let (mut gain, mut ours, mut theirs) = exchange(board, mv);
+    if let Some(kind) = paid {
+        gain -= SEE_VALUES[kind.index()];
+        theirs.push(kind);
+    }
     // A bishop for a knight is not worth a word.
     if gain < SEE_VALUES[0] || san(board, mv).ends_with('#') {
         return String::new();
@@ -615,7 +644,7 @@ impl Case<'_> {
             return;
         };
         let text = if forcing(&free, t) {
-            let gain = wins(&free, t, "would win");
+            let gain = wins(&free, t, "would win", None);
             format!("It threatens {}{gain}.", san(&free, t))
         } else {
             format!("Its next idea is {}.", san(&free, t))
@@ -677,7 +706,15 @@ impl Case<'_> {
     }
 
     /// Why not another move, and whether there is a good one at all.
-    fn others(&mut self, board: &Board, mv: Move, us: &str, base: &impl Fn(u64) -> f64, n: u64) {
+    /// Returns the best other move.
+    fn others(
+        &mut self,
+        board: &Board,
+        mv: Move,
+        us: &str,
+        base: &impl Fn(u64) -> f64,
+        n: u64,
+    ) -> Option<Move> {
         // A glance at all of them, then a proper look at those that seem best.
         let mut list: Vec<(f64, Move)> = generate_legal_moves(board)
             .into_iter()
@@ -695,7 +732,7 @@ impl Case<'_> {
                 sure: 1.0,
                 first: (base(n), base(n)),
             });
-            return;
+            return None;
         }
         list.sort_by(|a, b| b.0.total_cmp(&a.0));
         let mut likely: Vec<(f64, Move)> = list
@@ -750,9 +787,29 @@ impl Case<'_> {
             let said = self.reasons.len();
             self.add(Kind::Instead, text, board.to_fen(), vec![m, r], t);
             if self.reasons.len() > said {
-                return;
+                break;
             }
         }
+        Some(likely[0].1)
+    }
+
+    /// Whether `m` is about as good as the explained move: here the two looks must find
+    /// next to no difference.
+    fn also(&mut self, board: &Board, m: Move, base: &impl Fn(u64) -> f64, n: u64) {
+        let mut look = |k| (base(k), self.lab.play(board, m, k).0);
+        let (first, second) = (look(n), look(LONGER * n));
+        let other = san(board, m);
+        let text = match second.1 {
+            p if p < 10.0 => format!("{other} would be no better."),
+            _ => format!("{other} would do as well."),
+        };
+        self.add(
+            Kind::Also,
+            text,
+            board.to_fen(),
+            vec![m],
+            Trial { first, second },
+        );
     }
 
     /// What the move relies on: take one of our own pieces off the board.
@@ -920,7 +977,7 @@ mod tests {
     fn names_what_an_exchange_wins() {
         let says = |fen: &str, mv: &str| {
             let b = board(fen);
-            wins(&b, read_move(&b, mv).expect(mv), "wins")
+            wins(&b, read_move(&b, mv).expect(mv), "wins", None)
         };
         // The pawn takes a knight and is taken by the bishop.
         let knight = "r3k2r/pp1q1ppp/2nbb3/2p1p3/3pP1nN/3P2PP/PPP1NPBK/R1BQ1R2 w kq - 1 12";
@@ -938,6 +995,31 @@ mod tests {
             ", which wins a pawn"
         );
         assert_eq!(says("4k3/8/8/8/8/8/8/3RK3 w - - 0 1", "Rd5"), "");
+        // What has just been lost counts: a trade of rooks, then a queen for a rook.
+        let back = |fen: &str| {
+            let b = board(fen);
+            let rook = Some(PieceKind::Rook);
+            wins(&b, read_move(&b, "Rxd5").unwrap(), "wins", rook)
+        };
+        assert_eq!(back("4k3/8/8/3r4/8/8/8/3RK3 w - - 0 1"), "");
+        assert_eq!(
+            back("4k3/8/8/3q4/8/8/8/3RK3 w - - 0 1"),
+            ", which wins a queen for a rook"
+        );
+    }
+
+    #[test]
+    fn says_when_another_move_would_do() {
+        // A dead draw: nobody can get through.
+        let a = ask("4k3/8/p1p1p1p1/P1P1P1P1/8/8/8/4K3 w - - 0 1", None);
+        let [r] = &a.reasons[..] else {
+            panic!("one answer: {:?}", a.text());
+        };
+        assert_eq!(r.kind, Kind::Also);
+        assert!(r.text.ends_with(" would do as well."), "{}", r.text);
+        // Lost either way.
+        let a = ask("7k/8/8/8/8/8/1QR5/K7 b - - 0 1", None);
+        assert!(reason(&a, Kind::Also).is_some_and(|r| r.text.ends_with(" would be no better.")));
     }
 
     #[test]
