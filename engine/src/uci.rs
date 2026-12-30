@@ -274,7 +274,7 @@ fn print_info(i: &SearchInfo) {
         "info depth {} seldepth {} {} nodes {} nps {} hashfull {} time {} pv {}",
         i.depth,
         i.seldepth,
-        format_uci_score(i.score),
+        format_uci_score(i.score) + if i.lower_bound { " lowerbound" } else { "" },
         i.nodes,
         i.nodes * 1000 / i.time_ms.max(1),
         i.hashfull,

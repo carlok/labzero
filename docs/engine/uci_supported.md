@@ -61,7 +61,7 @@ one reserve for the whole game, spent only beyond `F`.
 With `LABZERO_TUNE` set in the environment, `uci` also lists the search
 constants in `engine/src/tune.rs`; they can be set by name either way.
 
-Search emits `info depth seldepth score nodes nps time pv` after each completed iterative-deepening iteration.
+Search emits `info depth seldepth score nodes nps time pv` after each completed iterative-deepening iteration. If the search is cut short after an iteration has found a better move, a last line shows that move with `score ... lowerbound`, so the last `pv` always starts with `bestmove`.
 
 ## Protocol matrix
 

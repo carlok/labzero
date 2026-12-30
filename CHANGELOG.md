@@ -5,6 +5,7 @@
 - **"Why that move?":** the new command `why` gives the reasons for a move. Each one is tested by experiment and comes with the probability that it is true; Stockfish checks how often they are (`docs/why.md`, `scripts/check-reasons.py`). It does not change how LabZero plays.
 - **For AI assistants:** `labzero mcp` lets an assistant explain moves and review whole games with LabZero's tested reasons (Model Context Protocol).
 - **Fixed:** with two or more threads, a search that ended by itself while pondering sent `bestmove` before `ponderhit`. Moves out of check were tried in a poor order.
+- **Fixed:** the last `info` line always starts with the move that is played. When time ran out just after a better move was found, that move was played but not shown, and fastchess warned about it. The moves are the same as before.
 - **Speed:** static evaluations are kept in the hash table, so the network runs less often; the same search takes about 3% less time.
 - **UCI:** `go searchmoves`, `hashfull`, and node counts that include every thread. `labzero bench` searches a fixed set of positions; the node count is the same in every build.
 - **Measuring:** matches now start from 20,000 real positions (`tools/real_openings.epd`, picked by `scripts/make-openings.py` from the Stockfish evaluations Lichess publishes). The random openings used so far made new networks look better than they are.
