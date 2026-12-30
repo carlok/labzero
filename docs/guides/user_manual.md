@@ -53,6 +53,20 @@ protocol UCI, then start a new game Human vs Engine. If you built the engine you
 
 All options are listed under [UCI commands](../engine/uci_supported.md).
 
+### 4. Ask why
+
+LabZero can give the reasons for a move, each with the probability that it is true. Chess
+programs have no button for this yet, so start LabZero in a terminal and type:
+
+```text
+position startpos moves e2e4 e7e5 g1f3 b8c6 f1c4 g8f6 f3g5
+why
+why Nxe4
+```
+
+The first `why` explains LabZero's own move, the second the move you name. In place of
+`startpos moves …` you can give any position as `fen …`. More: ["Why that move?"](../why.md).
+
 ## Problems
 
 | Problem | Solution |

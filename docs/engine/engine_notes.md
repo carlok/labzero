@@ -40,12 +40,12 @@ by piece count. The format also allows separate weights for four king zones; the
 network in use has one set for all, because zones have not won a match yet.
 Weights started from random numbers. Training data, about 110 million positions:
 
-1. public positions with Stockfish evaluations (the same set as the earlier v3
-   network), quiet ones only;
-2. labzero's own self-play at 4,000 nodes per move, labelled with its own scores
-   and the game results.
+1. 98% from labzero's own self-play at 4,000 nodes per move, labelled with its own
+   scores and the game results;
+2. 2% (2.2 million) public positions with Stockfish evaluations, the same set as the
+   earlier v3 network, quiet ones only.
 
-The second source mattered most: see the
+Self-play mattered most: see the
 [match results](../results/match_results_2026-12.md).
 
 Two lessons. Width needs data: trained on analysis positions alone, a 512-wide

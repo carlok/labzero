@@ -18,6 +18,9 @@ How the parts of the repository fit together. How the engine thinks is in the
 | `nnue.rs` | The neural network that evaluates positions (`engine/nets/default.lzc`, built in) |
 | `eval.rs`, `params.rs` | Hand-written evaluation, used with `NnueFile=none` |
 | `time.rs` | How long to think |
+| `why.rs` | Reasons for a move, each tested by experiment (["Why that move?"](../why.md)) |
+| `review.rs` | The turning points of a game, with their reasons |
+| `mcp.rs` | `labzero mcp`: lets AI assistants ask for both |
 | `book.rs`, `polyglot.rs` | Optional opening books, off by default |
 | `tune.rs` | Search constants, adjustable for tuning matches |
 | `perft.rs` | Move counts for checking the move generator |
@@ -37,6 +40,7 @@ positions six half-moves from the start, and against three independent programs.
 
 | Path | Role |
 |------|------|
+| `web/` | The engine built for web pages: reasons in the browser |
 | `verifier/` | Independent checks in Python (`python-chess`) and Rust (`cozy-chess`, `shakmaty`) |
 | `tools/` | Match runner, self-play data, data conversion, opening-book builder |
 | `scripts/nnue-train.py` | Trains the network |

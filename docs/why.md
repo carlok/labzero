@@ -1,0 +1,156 @@
+# "Why that move?"
+
+LabZero can say why it plays a move, and how sure it is of each reason. No language
+model is involved: the engine tests a reason before giving it, and Stockfish, a
+stronger engine, then checks how often the reasons are true. That share is published
+here and measured again for every version.
+
+After 1. e4 e5 2. Nf3 Nc6 3. Bc4 Nf6 4. Ng5:
+
+> **4… d5**: 50 points of 100 for Black.
+> - It threatens dxc4, which would win a bishop. (99% sure)
+> - It meets White's threat of Nxf7. (99% sure)
+> - Not Nxe4, because of Bxf7+: Black would have 28 points of 100. (88% sure)
+
+## Try it
+
+`why` came after version 0.8.0. Until the next release, build LabZero from the source:
+`cargo build --release -p labzero`.
+
+In the engine, after any `position` command:
+
+| Command | Answer |
+|---|---|
+| `why` | the best move and its reasons |
+| `why Nxe4` or `why f6e4` | the reasons for or against that move |
+| `why nodes 100000` | with longer tests (the default is 50,000 positions per look) |
+| `why json` | the same with everything needed to repeat each test |
+
+Every line starts with `why`, and the last one is `why end`. `why` is not part of the UCI
+standard. Chess programs ignore it, and it does not change how LabZero plays.
+
+### From an AI assistant
+
+Language models explain chess fluently and are often wrong. `labzero mcp` lets an assistant
+such as Claude ask LabZero for tested reasons instead, through the
+[Model Context Protocol](https://modelcontextprotocol.io/). It offers two tools:
+`explain_move`, and `review_game`, which finds the turning points of a whole game. In the
+assistant's settings, with the path to the LabZero program on your computer:
+
+```json
+{ "mcpServers": { "labzero": { "command": "/path/to/labzero", "args": ["mcp"] } } }
+```
+
+Then paste a game and ask what went wrong. LabZero itself runs on your computer. An
+assistant may still add remarks of its own; LabZero reminds it, with every answer, to say so.
+
+## How a reason is tested
+
+Each reason is a claim that can turn out false. LabZero changes one thing, searches
+again, and compares the result with the move it is explaining.
+
+| Reason | The experiment |
+|---|---|
+| It threatens … | the opponent passes, and we play the threat |
+| If they take it, then … | the opponent takes a piece that looks free, and we reply |
+| It meets the threat of … | we pass, and the opponent plays the threat |
+| Not …, because of … | we play the other move, and the opponent replies |
+| No other move comes close | we play the next best move |
+| It relies on the knight on … | that piece is taken off the board: is the move still good? |
+| … was better | for a given move: we play the best one instead |
+
+Results are in points of 100: 100 is a certain win, 50 a certain draw. Every experiment
+is done twice, the second time with four times as many positions, and both must point the
+same way. From the size of the effect in both, LabZero works out the probability that the
+reason is true. It stays silent below 80%.
+
+When a capture is involved it also says what it wins, such as "a knight for a pawn". That is
+counted from the exchanges on that square. In 160 practice cases Stockfish's own line won
+at least as much, give or take a pawn, in 96%. Moves given "for example" are LabZero's own
+main line, not a tested claim.
+
+## How often is it wrong?
+
+**About 1 in 22. In the exam 95.5% of the reasons were true.** It used 1,000 positions that
+played no part in building this: 500 from public Lichess evaluations, 500 from the bot's own
+games. In 200 of them LabZero had to explain a random move instead of its own. It gave 1,386
+reasons and expected 95.7% of them to be true. Measured on 30 December 2026.
+
+| Reason | Given | True | LabZero expected |
+|---|---:|---:|---:|
+| It threatens … | 229 | 96.9% | 96.0% |
+| If they take it, then … | 74 | 94.6% | 95.3% |
+| It meets the threat of … | 214 | 95.8% | 96.0% |
+| Not …, because of … | 511 | 95.3% | 96.0% |
+| No other move comes close | 72 | 90.3% | 93.8% |
+| It relies on … | 112 | 96.4% | 93.4% |
+| … was better | 85 | 95.3% | 96.8% |
+| It allows … | 85 | 95.3% | 96.5% |
+| It mates | 4 | 100% | 100% |
+| **All** | **1,386** | **95.5%** (94.2% to 96.7%) | **95.7%** |
+
+The range allows for chance and for reasons that share a position. The smaller rows are
+less certain: with 72 reasons, 90.3% could also be 81% or 95%.
+
+**It knows when it is unsure:**
+
+| LabZero says it is … sure | Given | True |
+|---|---:|---:|
+| 80% to 90% | 190 | 84.7% |
+| 90% to 95% | 164 | 92.7% |
+| 95% to 98% | 375 | 95.7% |
+| 98% or more | 657 | 99.1% |
+
+**It is often silent.** In 264 of the 1,000 positions no reason passed.
+
+**The tests make the difference.** On 160 practice positions, reasons given without any test
+were true 37% of the time, and with a single test 79%.
+
+**What counts as true.** Stockfish 19 repeats the same experiment with 400,000 positions
+per search. The reason is true if the effect goes the same way and is at least 5 points
+of 100.
+
+**What this does not measure.** Whether the reasons are the ones a teacher would choose,
+whether they help anybody, or whether they are complete. A true reason can still be a
+dull one. Reasons about plans, pawn structure or the safety of the king are not covered
+yet.
+
+Repeat it with `scripts/check-reasons.py`.
+
+## What is new here, and what is not
+
+Letting a side pass to find a threat is old, and chess programs have shown threats this
+way for decades. Taking a piece off the board to see what it is worth is known too.
+Several tools explain moves in words:
+
+- [DecodeChess](https://decodechess.com/) explains Stockfish's moves. We found no published
+  error rate.
+- Many recent projects let a language model write the explanation around an engine's
+  analysis, among them [TRACE-Chess](https://arxiv.org/abs/2611.36459) and
+  [chess_coach](https://github.com/technoir7/chess_coach). The second one does count its
+  wrong answers.
+- [C3X](https://github.com/WhoSia/C3X) also explains Stockfish's decisions with changed
+  positions, and is at an early stage.
+- "[Hallucinations on the Board](https://arxiv.org/abs/2608.04240)" (2026) measured why this
+  matters: a leading language model without tools got 22% of its statements about chess
+  positions wrong.
+
+We have not found another engine that explains its own moves by experiment, gives each
+reason a probability, and publishes how often it is wrong. If you know one, please
+[tell us](https://github.com/carlok/labzero/issues). The error rates above cannot be
+compared directly: they were measured on different claims and positions.
+
+## What comes next
+
+This is meant to run for months, not to be finished today.
+
+1. **Every version:** the share of true reasons becomes the third
+   [release check](results/release_checks.md), next to strength.
+2. **More kinds of reasons:** sacrifices (what we get for the material), plans over several
+   moves, pawn structure, king safety. Each one is added only with its experiment and its
+   measured error rate.
+3. **Better choice:** which of the true reasons would a player want to hear first?
+4. **The bot's games:** a public collection of explained positions from its Lichess games,
+   with Stockfish's verdict on every reason, so others can test their own explainers on it.
+5. **Assistants:** how many untested reasons does a language model still add when it can
+   ask LabZero, and how many of those are true?

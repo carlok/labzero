@@ -1,12 +1,14 @@
 # Release checks
 
-Every new version goes through two checks before it replaces the old one, and
-both results are recorded below, good or bad.
+Every new version goes through three checks before it replaces the old one, and
+all results are recorded below, good or bad.
 
 1. **Laboratory:** a match between the new and the old version. This decides.
 2. **Real games:** both versions choose a move in every position of the bot's
    recent Lichess games, and Stockfish judges the choices. This shows where the
    new version is better or worse, and which losses it would have avoided.
+3. **Reasons:** Stockfish checks how often the version's answers to
+   ["Why that move?"](../why.md) are true.
 
 After about 100 rated games with the new version, its Lichess result is added.
 
@@ -47,6 +49,16 @@ that lost games.
 The positions come from games an older version played, which can flatter the new
 one a little, so this check cannot replace the match.
 
+### 3. Reasons
+
+```bash
+scripts/check-reasons.py --engine NEW --out reasons.json
+```
+
+Eight minutes on nine cores, always the same 1,000 positions (`tools/why_exam.txt`). They must
+not be used to improve the reasons. **Pass:** the share of true reasons is not clearly
+lower than for the version before. The result also goes into [why.md](../why.md).
+
 ## Record
 
 Newest first.
@@ -81,8 +93,9 @@ pages where the server offers them.
   in 98%; new clearly better in 28 positions, old in 9. Serious mistakes 121 → 108. It
   is better or equal in every group of positions. This check uses one thread, so it
   shows only the gain from speed.
-- **On Lichess afterwards:** not yet known: about 100 games are needed. Rating before:
-  2639.
+- **On Lichess afterwards:** 97 rated games at 3+2 in the first 21 hours, nearly all against
+  other bots: 4 wins, 73 draws, 20 losses, 41.8% against an average rating of 2860. That
+  is a performance of 2802 ± 33. Rating 2639 → 2751. White 47.5%, Black 32.9%.
 
 ### 29 December 2026: 512-wide network (commit 8a3158b)
 

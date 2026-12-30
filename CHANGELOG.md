@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **"Why that move?":** the new command `why` gives the reasons for a move. Each one is tested by experiment and comes with the probability that it is true; Stockfish checks how often they are (`docs/why.md`, `scripts/check-reasons.py`). It does not change how LabZero plays.
+- **For AI assistants:** `labzero mcp` lets an assistant explain moves and review whole games with LabZero's tested reasons (Model Context Protocol).
+
 ## 0.8.0 — 2026-12-29
 
 - **Evaluation:** new neural network, 512 instead of 256 neurons wide, trained from random weights on about 110 million positions, most of them from our own self-play: +116 Elo [+101, +132] against the previous one.

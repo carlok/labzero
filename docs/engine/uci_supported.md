@@ -19,6 +19,14 @@ Engine name: `labzero`
 | `stop` | yes |
 | `quit` | yes |
 
+## `why` (not part of the UCI standard)
+
+`why [json] [nodes <n>] [<move>]` explains the best move, or the given one (`g1f3` or
+`Nf3`), in the current position. Every answer line starts with `why`; the last is
+`why end`. `stop` ends it early. The default is 50,000 nodes per look. It has a hash table
+of its own, so it does not change how the engine plays afterwards. What the reasons mean and
+how often they are true: ["Why that move?"](../why.md).
+
 ## Dev CLI (non-UCI)
 
 ```bash
@@ -26,6 +34,13 @@ labzero perft <depth> [fen]
 ```
 
 Runs perft from optional FEN (default start position).
+
+```bash
+labzero mcp
+```
+
+Answers AI assistants over the Model Context Protocol instead of UCI:
+[how to set it up](../why.md#from-an-ai-assistant).
 
 ## Options
 

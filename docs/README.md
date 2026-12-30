@@ -3,6 +3,7 @@
 **Playing**
 - [User manual](guides/user_manual.md): play LabZero on Lichess or on your computer
 - [How strong is it?](strength.md)
+- ["Why that move?"](why.md): LabZero gives its reasons, and how often they are true
 
 **The engine**
 - [Architecture](engine/architecture.md): the parts and what they do
