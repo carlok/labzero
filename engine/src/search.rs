@@ -672,6 +672,9 @@ impl Searcher {
             };
             eval = self.corrected(board, raw, ply);
             guess = eval;
+            if hit.is_none() {
+                self.tt.store_eval(board.hash, raw, ply, PV);
+            }
             if let Some(h) = hit {
                 let better = match h.flag {
                     TtFlag::Exact => true,
