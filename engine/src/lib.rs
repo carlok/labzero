@@ -1,3 +1,4 @@
+pub mod bench;
 pub mod board;
 pub mod book;
 pub mod color;

@@ -62,6 +62,16 @@ params! {
     CorrCont = 47, 0, 300;
     QsMargin = 203, 50, 600;
     CorrSide = 60, 0, 300;
+    NmpOffset = 100, -100, 400;
+    DoubleMargin = 24, 0, 200;
+    LmrCut = 1536, 0, 4096;
+    LmrPv = 1024, 0, 4096;
+    LmrFlat = 512, 0, 3072;
+    LmrHashNoisy = 768, 0, 3072;
+    LmrCheck = 768, 0, 3072;
+    HistBonus = 150, 20, 500;
+    ContTwo = 128, 0, 384;
+    ContFour = 64, 0, 384;
     ClockMoves = 24, 6, 60;
     ClockInc = 75, 0, 100;
     ClockHard = 4, 1, 12;

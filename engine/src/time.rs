@@ -1,6 +1,7 @@
 //! Search limits and clock handling, shared between the UCI thread and the
 //! search so that `stop` and `ponderhit` take effect while thinking.
 
+use crate::mov::Move;
 use crate::tune::{ClockHard, ClockInc, ClockMoves};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 
@@ -20,6 +21,8 @@ pub struct TimeControl {
     pub free_ms: Option<u64>,
     /// Reserve that is only spent beyond the free time (`go ... bank <ms>`).
     pub bank_ms: Option<u64>,
+    /// Look only at these moves (`go searchmoves ...`); empty for all.
+    pub searchmoves: Vec<Move>,
 }
 
 /// Time since the program started. A web page has no clock for us, so there it
@@ -57,6 +60,11 @@ pub struct Signals {
     start_us: AtomicU64,
     pub stop: AtomicBool,
     pub pondering: AtomicBool,
+    /// The main thread has finished, so its helpers should stop too. Not the same as
+    /// `stop`: after `go ponder` or `go infinite` the answer still has to wait.
+    pub done: AtomicBool,
+    /// Positions searched by the helpers so far.
+    pub helper_nodes: AtomicU64,
 }
 
 impl Default for Signals {
@@ -66,6 +74,8 @@ impl Default for Signals {
             start_us: AtomicU64::new(0),
             stop: AtomicBool::new(false),
             pondering: AtomicBool::new(false),
+            done: AtomicBool::new(false),
+            helper_nodes: AtomicU64::new(0),
         }
     }
 }

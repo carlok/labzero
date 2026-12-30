@@ -70,6 +70,10 @@ pub struct SearchLimits {
     pub budget: Option<Budget>,
     /// The game is drawn when this many plies have been played (0 = never).
     pub ply_cap: u32,
+    /// Look only at these moves in the first position; empty for all.
+    pub only: Vec<Move>,
+    /// Works for another thread, which decides when to stop and reports the nodes.
+    pub helper: bool,
 }
 
 impl SearchLimits {
@@ -86,6 +90,8 @@ impl SearchLimits {
                 Budget::new(tc, board.stm.index() == 0, moves_left)
             },
             ply_cap,
+            only: tc.searchmoves.clone(),
+            helper: false,
         }
     }
 
@@ -95,6 +101,8 @@ impl SearchLimits {
             nodes: None,
             budget: None,
             ply_cap: 0,
+            only: Vec::new(),
+            helper: false,
         }
     }
 
@@ -178,6 +186,8 @@ pub struct Searcher {
     limits: SearchLimits,
     target_ms: u64,
     nodes: u64,
+    /// How many of them the other threads know about.
+    reported: u64,
     seldepth: usize,
     stopped: bool,
     root_depth: i32,
@@ -230,6 +240,7 @@ impl Searcher {
             limits: SearchLimits::fixed(1),
             target_ms: 0,
             nodes: 0,
+            reported: 0,
             seldepth: 0,
             stopped: false,
             root_depth: 0,
@@ -275,11 +286,19 @@ impl Searcher {
         if self.root_moves.is_empty() {
             return SearchResult::default();
         }
+        let wanted = |m: &Move| {
+            let same = |w: &Move| (w.from, w.to, w.promotion) == (m.from, m.to, m.promotion);
+            limits.only.iter().any(same)
+        };
+        if self.root_moves.iter().any(wanted) {
+            self.root_moves.retain(wanted);
+        }
         self.net = crate::nnue::active();
         self.lmr.refresh();
         self.acc.reset(&board);
         self.stack.fill(Ply::EMPTY);
         self.nodes = 0;
+        self.reported = 0;
         self.stopped = false;
         self.root_best = Some(self.root_moves[0]);
         self.root_ply = board.game_ply();
@@ -315,9 +334,9 @@ impl Searcher {
                     depth: depth as u32,
                     seldepth: self.seldepth as u32,
                     score,
-                    nodes: self.nodes,
+                    nodes: self.nodes + self.signals.helper_nodes.load(Relaxed),
                     time_ms: self.signals.elapsed_ms(),
-                    hashfull: 0,
+                    hashfull: self.tt.hashfull(),
                     pv,
                 });
             }
@@ -382,6 +401,12 @@ impl Searcher {
         }
         if self.nodes & 1023 == 0 && self.root_depth > 1 {
             self.stopped = self.signals.stop.load(Relaxed) || self.time_is_up();
+            if self.limits.helper {
+                self.stopped |= self.signals.done.load(Relaxed);
+                let new = self.nodes - self.reported;
+                self.signals.helper_nodes.fetch_add(new, Relaxed);
+                self.reported = self.nodes;
+            }
         }
         if self.limits.nodes.is_some_and(|n| self.nodes >= n) && self.root_depth > 1 {
             self.stopped = true;
@@ -482,8 +507,8 @@ impl Searcher {
         let (from, to) = Self::from_to(mv, s[ply + PAD].threats);
         self.quiet_hist[board.stm.index()][from][to] as i32
             + self.cont_hist[s[ply + PAD - 1].piece_to][pt] as i32
-            + self.cont_hist[s[ply + PAD - 2].piece_to][pt] as i32
-            + self.cont_hist[s[ply + PAD - 4].piece_to][pt] as i32 / 2
+            + self.cont_hist[s[ply + PAD - 2].piece_to][pt] as i32 * ContTwo.get() / 128
+            + self.cont_hist[s[ply + PAD - 4].piece_to][pt] as i32 * ContFour.get() / 128
     }
 
     fn victim(board: &Board, mv: Move) -> usize {
@@ -688,7 +713,7 @@ impl Searcher {
             }
             if depth >= NmpDepth.get()
                 && guess >= beta
-                && eval >= beta - 20 * depth + 100
+                && eval >= beta - 20 * depth + NmpOffset.get()
                 && !self.stack[at - 1].null
                 && !board.zugzwang_prone(board.stm)
             {
@@ -770,7 +795,7 @@ impl Searcher {
         let mut picker = Picker::new(tt_move, self.stack[at].killers);
 
         while let Some(mv) = picker.next(self, board, ply) {
-            if Some(mv) == excluded {
+            if Some(mv) == excluded || root && !self.root_moves.contains(&mv) {
                 continue;
             }
             let noisy = is_noisy(mv);
@@ -833,7 +858,7 @@ impl Searcher {
                     return 0;
                 }
                 if s < s_beta {
-                    extension = 1 + (!PV && s < s_beta - 24) as i32;
+                    extension = 1 + (!PV && s < s_beta - DoubleMargin.get()) as i32;
                 } else if s_beta >= beta {
                     return s_beta;
                 } else if h.score >= beta {
@@ -851,11 +876,15 @@ impl Searcher {
             let mut score = -INF;
 
             if searched > 1 && depth >= 2 {
-                r += if cut_node { 1536 } else { 0 };
-                r -= if was_pv { 1024 } else { 0 };
-                r += if improving { 0 } else { 512 };
-                r += if tt_noisy && !noisy { 768 } else { 0 };
-                r -= if gives_check { 768 } else { 0 };
+                r += if cut_node { LmrCut.get() } else { 0 };
+                r -= if was_pv { LmrPv.get() } else { 0 };
+                r += if improving { 0 } else { LmrFlat.get() };
+                r += if tt_noisy && !noisy {
+                    LmrHashNoisy.get()
+                } else {
+                    0
+                };
+                r -= if gives_check { LmrCheck.get() } else { 0 };
                 r -= if self.stack[at].killers.contains(&Some(mv)) {
                     1024
                 } else {
@@ -931,7 +960,7 @@ impl Searcher {
 
         if best >= beta {
             let mv = best_move.expect("cutoff move");
-            let bonus = (150 * depth - 60).clamp(60, 1_700);
+            let bonus = (HistBonus.get() * depth - 60).clamp(60, 1_700);
             self.reward(board, mv, ply, bonus);
             if !is_noisy(mv) {
                 let k = &mut self.stack[at].killers;
@@ -1031,6 +1060,8 @@ impl Searcher {
             .and_then(|h| h.best_move)
             .filter(|&m| (in_check || is_noisy(m)) && is_legal(board, m));
         let mut picker = if in_check {
+            // The quiet moves are ordered by it.
+            self.stack[ply + PAD].threats = board.attack_map(board.stm.opposite());
             Picker::new(tt_move, [None; 2])
         } else {
             Picker::noisy_only(tt_move)

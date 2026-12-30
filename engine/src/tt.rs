@@ -209,6 +209,19 @@ impl TranspositionTable {
             .store(self.age.load(Relaxed).wrapping_add(1) & AGE_MASK, Relaxed);
     }
 
+    /// Entries written by the current search, in thousandths, from a sample.
+    pub fn hashfull(&self) -> u32 {
+        let age = self.age.load(Relaxed);
+        let sample = self.buckets.iter().take(250).flat_map(|b| &b.0);
+        let (mut used, mut seen) = (0, 0);
+        for e in sample {
+            let data = e.data.load(Relaxed);
+            used += (data != 0 && age_of(data) == age) as u32;
+            seen += 1;
+        }
+        1000 * used / seen.max(1)
+    }
+
     #[inline(always)]
     fn bucket(&self, key: u64) -> &Bucket {
         let i = (key as u128 * self.buckets.len() as u128) >> 64;

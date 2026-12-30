@@ -103,3 +103,16 @@ fn search_leaves_accumulators_and_board_consistent() {
     let r = s.think(&Board::from_fen(fen).unwrap(), SearchLimits::fixed(9), None);
     assert!(r.depth == 9 && r.nodes > 1000);
 }
+
+/// The quiet moves out of check are ordered by the squares the enemy attacks.
+#[test]
+fn check_evasions_know_the_attacked_squares() {
+    let mut b = Board::from_fen("4k3/8/8/8/1b6/8/8/R3K2R w KQ - 0 1").unwrap();
+    assert!(b.checkers() != 0);
+    let mut s = Searcher::standalone(1);
+    s.think(&b, SearchLimits::fixed(1), None);
+    s.stack[PAD].threats = 0;
+    s.tt.clear();
+    s.qsearch::<false>(&mut b, 0, -1, 0);
+    assert_eq!(s.stack[PAD].threats, b.attack_map(b.stm.opposite()));
+}
