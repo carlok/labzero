@@ -21,8 +21,9 @@ from and to squares are attacked, continuation history (1, 2 and 4 plies back)
 and capture history. The static evaluation is corrected by what earlier searches
 found for the same pawn structure, the same pieces per side and the last move.
 
-These are published, widely used methods. The code and constants are original;
-constants live in `tune.rs` and were set by our own matches.
+These are published, widely used methods. The code is original, and so are the constants
+in `tune.rs`, which were set by our own matches. The piece values that weigh exchanges
+(`see.rs`) are common ones.
 
 With several threads, each one keeps its history tables from one move to the next.
 Until 29 December only the first did, and the others started from nothing on every
