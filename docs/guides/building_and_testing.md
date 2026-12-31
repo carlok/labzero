@@ -108,11 +108,11 @@ for matches against a weakened Stockfish; see
 
 1. Run the release checks and record them.
 2. Set the version in `engine/Cargo.toml` and add it to `CHANGELOG.md`.
-3. Push a tag such as `v0.8.0`. GitHub then builds the programs for Windows, macOS and
+3. Push a tag such as `v0.9.0`. GitHub then builds the programs for Windows, macOS and
    Linux, checks them and publishes them
    ([release.yml](../../.github/workflows/release.yml)). To build and check without
    publishing: `gh workflow run release.yml`. The version is part of every file name, as
-   in `labzero-0.8.0-windows-x86_64-avx2.exe`.
+   in `labzero-0.9.0-windows-x86_64-avx2.exe`.
 4. Change the five download links in `site/index.html` to the new version. Until then the
    page offers the previous one.
 5. When the bot starts to play with the new version, add its first game to `VERSIONS` in

@@ -20,8 +20,8 @@ Download it from [GitHub Releases](https://github.com/carlok/labzero/releases), 
 executable and test it:
 
 ```bash
-chmod +x labzero-0.8.0-macos-aarch64
-printf 'uci\nisready\nquit\n' | ./labzero-0.8.0-macos-aarch64
+chmod +x labzero-0.9.0-macos-aarch64
+printf 'uci\nisready\nquit\n' | ./labzero-0.9.0-macos-aarch64
 ```
 
 The last line should be `readyok`.

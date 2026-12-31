@@ -7,7 +7,7 @@ Engine name: `labzero`
 | Command | Supported |
 |---------|-----------|
 | `uci` | yes — responds with `id`, options, `uciok` |
-| `id version` | yes — semver from Cargo.toml (e.g. `0.8.0`) |
+| `id version` | yes — semver from Cargo.toml (e.g. `0.9.0`) |
 | `isready` | yes — responds with `readyok` |
 | `ucinewgame` | yes — clears transposition table |
 | `position startpos` | yes |

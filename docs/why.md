@@ -17,8 +17,7 @@ After 1. e4 e5 2. Nf3 Nc6 3. Bc4 Nf6 4. Ng5:
 The [project page](https://carlok.github.io/labzero/) explains the moves of the game the bot
 is playing. It also reviews a game of yours, in your browser.
 
-`why` came after version 0.8.0. Until the next release, build LabZero from the source:
-`cargo build --release -p labzero`.
+`why` is in version 0.9.0 and later ([download](https://github.com/carlok/labzero/releases)).
 
 In the engine, after any `position` command:
 
@@ -75,40 +74,40 @@ given "for example" are LabZero's own main line, not a tested claim.
 
 ## How often is it wrong?
 
-**About 1 in 22. In the exam 95.5% of the reasons were true.** It used 1,000 positions that
+**About 1 in 24. In the exam 95.8% of the reasons were true.** It used 1,000 positions that
 played no part in building this: 500 from public Lichess evaluations, 500 from the bot's own
-games. In 200 of them LabZero had to explain a random move instead of its own. It gave 1,386
-reasons and expected 95.7% of them to be true. Measured on 30 December 2026.
+games. In 200 of them LabZero had to explain a random move instead of its own. It gave 1,397
+reasons and expected 95.8% of them to be true. Measured with version 0.9.0 on 31 December 2026.
 
 | Reason | Given | True | LabZero expected |
 |---|---:|---:|---:|
-| It threatens … | 229 | 96.9% | 96.0% |
-| If they take it, then … | 74 | 94.6% | 95.3% |
-| It meets the threat of … | 214 | 95.8% | 96.0% |
-| Not …, because of … | 511 | 95.3% | 96.0% |
-| No other move comes close | 72 | 90.3% | 93.8% |
-| It relies on … | 112 | 96.4% | 93.4% |
-| … was better | 85 | 95.3% | 96.8% |
-| It allows … | 85 | 95.3% | 96.5% |
-| It mates | 4 | 100% | 100% |
-| **All** | **1,386** | **95.5%** (94.2% to 96.7%) | **95.7%** |
+| It threatens … | 230 | 97.8% | 96.4% |
+| If they take it, then … | 76 | 97.4% | 96.3% |
+| It meets the threat of … | 223 | 94.6% | 95.6% |
+| Not …, because of … | 505 | 96.0% | 96.1% |
+| No other move comes close | 69 | 95.7% | 94.7% |
+| It relies on … | 121 | 94.2% | 93.1% |
+| … was better | 85 | 94.1% | 96.1% |
+| It allows … | 83 | 95.2% | 96.2% |
+| It mates | 5 | 100% | 100% |
+| **All** | **1,397** | **95.8%** (94.7% to 96.8%) | **95.8%** |
 
 The range allows for chance and for reasons that share a position. The smaller rows are
-less certain: with 72 reasons, 90.3% could also be 81% or 95%.
+less certain: with 69 reasons, 95.7% could also be 88% or 98%.
 
 **It knows when it is unsure:**
 
 | LabZero says it is … sure | Given | True |
 |---|---:|---:|
-| 80% to 90% | 190 | 84.7% |
-| 90% to 95% | 164 | 92.7% |
-| 95% to 98% | 375 | 95.7% |
-| 98% or more | 657 | 99.1% |
+| 80% to 90% | 181 | 84.0% |
+| 90% to 95% | 171 | 91.2% |
+| 95% to 98% | 372 | 98.4% |
+| 98% or more | 673 | 98.8% |
 
-**Sometimes there is no reason.** In 264 of the 1,000 positions none passed. In 217 of them
-LabZero says instead that another move would do as well, and in 98.6% of those Stockfish
+**Sometimes there is no reason.** In 271 of the 1,000 positions none passed. In 227 of them
+LabZero says instead that another move would do as well, and in 98.7% of those Stockfish
 finds less than 5 points between the two moves. These answers are not counted as reasons
-above. In the other 47 positions it says nothing.
+above. In the other 44 positions it says nothing.
 
 **The tests make the difference.** On 160 practice positions, reasons given without any test
 were true 37% of the time, and with a single test 79%.

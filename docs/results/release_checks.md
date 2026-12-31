@@ -83,6 +83,21 @@ The option makes it try a network from a file too. Record which version of engin
 
 Newest first.
 
+### 31 December 2026: version 0.9.0
+
+Old version: 0.8.0. `labzero bench`: 1,336,054.
+
+- **Laboratory:** +62 Elo [+58, +67], 58.9% of 10,000 games (3001 wins, 5775 draws, 1224
+  losses) from real openings. Passed. +55 [+45, +65] in 1,000 longer games
+  ([details](match_results_2026-12.md#version-090-against-080-31-december)).
+- **40 moves in a fixed time, two threads:** +45 Elo [+37, +54] in 2,000 games.
+  Three of them broke off, so the match is being repeated.
+- **Reasons:** 95.8% of 1,397 true [94.7%, 96.8%], as it expects itself (95.8%). Passed. On 30 December,
+  before the new network, it was 95.5%.
+- **Ready for testers:** engine-ready 1.1.0 from PyPI, on macOS: nothing to fix, nothing to look at, 11
+  checks fine.
+- **On Lichess afterwards:** not yet installed there.
+
 ### 29 December 2026: version 0.8.0
 
 Old version: 0.7.0. This covers the two steps below together and a faster search in
