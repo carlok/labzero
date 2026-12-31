@@ -545,17 +545,17 @@ def test_notify_disabled_does_not_call_telegram(monkeypatch, tmp_path):
 def test_runtime_state_game_limit():
     state = bot.RuntimeState(games_limit=2)
 
-    state.begin_game("g1", "starting")
+    assert state.try_begin_game("g1", "starting", 1)
     state.end_game("g1")
     assert not state.stop.is_set()
     assert state.completed_games == 0
 
-    state.begin_game("g1", "starting")
+    assert state.try_begin_game("g1", "starting", 1)
     state.end_game("g1", finished=True)
     assert not state.stop.is_set()
     assert state.completed_games == 1
 
-    state.begin_game("g2", "starting")
+    assert state.try_begin_game("g2", "starting", 1)
     state.end_game("g2", finished=True)
     assert state.stop.is_set()
     assert state.completed_games == 2
@@ -648,7 +648,7 @@ def test_runtime_state_sigint_paths_without_forcing_exit(monkeypatch):
         state.handle_sigint(2, None)
 
     state = bot.RuntimeState()
-    state.begin_game("g1", "starting")
+    assert state.try_begin_game("g1", "starting", 1)
     state.handle_sigint(2, None)
     assert state._force_quit is True
 
@@ -1074,7 +1074,7 @@ def test_accept_or_decline_challenge_actions(monkeypatch, tmp_path):
 def test_busy_human_challenge_notifies_operator(monkeypatch, tmp_path):
     cfg = make_config(tmp_path, notify_provider="telegram")
     state = bot.RuntimeState()
-    state.begin_game("active", "playing")
+    assert state.try_begin_game("active", "playing", 1)
     actions = []
     notifications = []
     monkeypatch.setattr(bot, "challenge_action", lambda *args: actions.append(args) or True)
@@ -1098,7 +1098,7 @@ def test_busy_human_challenge_notifies_operator(monkeypatch, tmp_path):
 def test_busy_bot_challenge_does_not_notify_operator(monkeypatch, tmp_path):
     cfg = make_config(tmp_path, notify_provider="telegram")
     state = bot.RuntimeState()
-    state.begin_game("active", "playing")
+    assert state.try_begin_game("active", "playing", 1)
     actions = []
     notifications = []
     monkeypatch.setattr(bot, "challenge_action", lambda *args: actions.append(args) or True)
@@ -1250,7 +1250,7 @@ def test_pondering_stops_when_the_game_ends(monkeypatch, tmp_path):
     monkeypatch.setattr(bot, "notify", lambda *args, **kwargs: None)
     for ponder in (False, True):
         state = bot.RuntimeState()
-        state.begin_game("g", "starting")
+        assert state.try_begin_game("g", "starting", 1)
         bot.play_game("token", PingEngine(), "g", "labzerobot0", make_config(tmp_path, ponder=ponder), state)
     assert pings == [True]
 
@@ -1371,7 +1371,7 @@ def test_quota_and_control_file(tmp_path):
 def test_play_game_sends_hello_at_game_start(monkeypatch, tmp_path):
     cfg = make_config(tmp_path, chat_rooms=["player", "spectator"])
     state = bot.RuntimeState()
-    state.begin_game("game1", "starting")
+    assert state.try_begin_game("game1", "starting", 1)
     chats: list[tuple] = []
     notifications: list[str] = []
     monkeypatch.setattr(bot, "maybe_chat", lambda *args, **kwargs: chats.append(args))
@@ -1430,7 +1430,7 @@ def test_warn_about_chat_links(monkeypatch, tmp_path, text, warned):
 def test_play_game_reconnects_after_transient_stream_drop(monkeypatch, tmp_path):
     cfg = make_config(tmp_path)
     state = bot.RuntimeState()
-    state.begin_game("game1", "starting")
+    assert state.try_begin_game("game1", "starting", 1)
     posted: list[tuple[str, str]] = []
     monkeypatch.setattr(bot.time, "sleep", lambda delay: None)
     monkeypatch.setattr(bot, "maybe_chat", lambda *args, **kwargs: None)
@@ -1523,7 +1523,7 @@ def test_play_game_counts_quota_only_when_pending_bot_game_starts(monkeypatch, t
     cfg = make_config(tmp_path)
     quota = bot.ChallengeQuota(str(tmp_path / "quota.json"), daily_limit=100, margin=10)
     state = bot.RuntimeState()
-    state.begin_game("game1", "starting")
+    assert state.try_begin_game("game1", "starting", 1)
     state.mark_outgoing_bot_challenge("maia5")
     monkeypatch.setattr(bot, "maybe_chat", lambda *args, **kwargs: None)
     monkeypatch.setattr(
@@ -1551,7 +1551,7 @@ def test_play_game_counts_quota_only_when_pending_bot_game_starts(monkeypatch, t
 def test_play_game_accepts_reasonable_draw_offer_with_next_move(monkeypatch, tmp_path):
     cfg = make_config(tmp_path)
     state = bot.RuntimeState()
-    state.begin_game("game1", "starting")
+    assert state.try_begin_game("game1", "starting", 1)
     posted = []
     monkeypatch.setattr(bot, "maybe_chat", lambda *args, **kwargs: None)
     monkeypatch.setattr(bot, "choose_move", lambda *args, **kwargs: bot.MoveDecision(chess.Move.from_uci("e2e4"), score_cp=-150))
@@ -1580,7 +1580,7 @@ def test_play_game_accepts_reasonable_draw_offer_with_next_move(monkeypatch, tmp
 def test_play_game_stale_move_post_counts_as_finished(monkeypatch, tmp_path):
     cfg = make_config(tmp_path, pgn_directory=str(tmp_path / "pgn"))
     state = bot.RuntimeState(games_limit=1)
-    state.begin_game("MSJKIZQY", "starting")
+    assert state.try_begin_game("MSJKIZQY", "starting", 1)
     exports: list[str] = []
 
     def reject_move(*args, **kwargs):
@@ -1859,7 +1859,7 @@ def test_refused_challenges_count_as_on_lichess(monkeypatch, tmp_path, error, co
 def test_accepted_bot_games_count_once(monkeypatch, tmp_path, moves, counted):
     cfg = make_config(tmp_path)
     state = bot.RuntimeState()
-    state.begin_game("game1", "starting")
+    assert state.try_begin_game("game1", "starting", 1)
     quota = bot.ChallengeQuota(str(tmp_path / "quota.json"), 100, 3)
     monkeypatch.setattr(bot, "maybe_chat", lambda *args, **kwargs: None)
     players = {
@@ -2036,7 +2036,7 @@ def test_format_chat_and_color_helpers():
 def test_play_game_aborts_when_opponent_never_moves(monkeypatch, tmp_path, bot_is_white):
     cfg = replace(make_config(tmp_path), first_move_timeout_sec=0.05)
     state = bot.RuntimeState()
-    state.begin_game("game1", "starting")
+    assert state.try_begin_game("game1", "starting", 1)
     aborted = threading.Event()
     chats: list[str] = []
     monkeypatch.setattr(bot, "bot_abort", lambda token, game_id: aborted.set())
@@ -2082,7 +2082,7 @@ def test_no_abort_once_opponent_moved_and_retry_after_error(monkeypatch):
 
 def test_event_loop_aborts_second_game_but_not_the_active_one(monkeypatch, tmp_path):
     state = bot.RuntimeState()
-    state.begin_game("current", "playing")
+    assert state.try_begin_game("current", "playing", 1)
     aborted: list[str] = []
     monkeypatch.setattr(bot, "bot_abort", lambda token, game_id: aborted.append(game_id))
 

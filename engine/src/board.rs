@@ -202,10 +202,6 @@ impl Board {
         !self.in_check(self.stm) && crate::movegen::generate_legal_moves(self).is_empty()
     }
 
-    pub fn game_over(&self) -> bool {
-        self.is_checkmate() || self.is_stalemate() || self.is_draw()
-    }
-
     pub fn compute_hash(&self) -> u64 {
         let mut h = 0u64;
         for sq in 0..64u8 {

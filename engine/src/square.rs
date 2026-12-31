@@ -91,34 +91,6 @@ pub fn king_attack_bb(sq: Square) -> Bitboard {
     crate::magic::king_attacks(sq)
 }
 
-pub fn ray_between(from: Square, to: Square) -> Bitboard {
-    let ff = from.file() as i8;
-    let fr = from.rank() as i8;
-    let tf = to.file() as i8;
-    let tr = to.rank() as i8;
-    let df = (tf - ff).signum();
-    let dr = (tr - fr).signum();
-    if df == 0 && dr == 0 {
-        return 0;
-    }
-    if df != 0 && dr != 0 && (tf - ff).abs() != (tr - fr).abs() {
-        return 0;
-    }
-    if df == 0 && dr == 0 {
-        return 0;
-    }
-
-    let mut mask = 0u64;
-    let mut f = ff + df;
-    let mut r = fr + dr;
-    while f != tf || r != tr {
-        mask |= bb(Square::new(f as u8, r as u8));
-        f += df;
-        r += dr;
-    }
-    mask
-}
-
 pub fn sliding_attacks(from: Square, occupied: Bitboard, directions: &[(i8, i8)]) -> Bitboard {
     let mut attacks = 0u64;
     for &(df, dr) in directions {
