@@ -1,13 +1,26 @@
 # Changelog
 
-## Unreleased
+## 0.9.0 — 2026-12-31
+
+Against 0.8.0: +62 Elo [+58, +67] in 10,000 games at 1.5 s + 15 ms, +55 [+45, +65] in 1,000 games at 10 s + 0.1 s.
 
 - **"Why that move?":** the new command `why` gives the reasons for a move. Each one is tested by experiment and comes with the probability that it is true; Stockfish checks how often they are (`docs/why.md`, `scripts/check-reasons.py`). It does not change how LabZero plays.
 - **For AI assistants:** `labzero mcp` lets an assistant explain moves and review whole games with LabZero's tested reasons (Model Context Protocol).
+- **Fixed:** with two or more threads, a search that ended by itself while pondering sent `bestmove` before `ponderhit`. Moves out of check were tried in a poor order.
+- **Fixed:** a lone king that could take the last dangerous piece, and so draw, was not always seen to do it at the end of a line.
+- **Drawn endings:** a bishop and rook's pawns that cannot win, because the bishop misses the corner and the king is there, now count as a draw at once. With bishops of opposite colours the score is lowered, depending on the passed pawns; the amounts were measured on 90,000 positions from self-play.
+- **Fixed:** the last `info` line always starts with the move that is played. When time ran out just after a better move was found, that move was played but not shown, and fastchess warned about it. The moves are the same as before.
+- **Search:** 14 constants that steer how deep the search looks were tuned over 100,000 games. The new values won a match of 10,000 games against the old ones, +26 Elo [+22, +30] at 1.5 s + 15 ms.
+- **Speed:** static evaluations are kept in the hash table, so the network runs less often; the same search takes about 3% less time.
+- **Evaluation:** a new network, trained on 184 million positions from LabZero's games against itself and no longer on Stockfish's evaluations. It won a match of 10,000 games against the old one, +23 Elo [+19, +27] at 1.5 s + 15 ms. A 768-wide network was no stronger, because it is about 20% slower.
+- **Hash:** 256 MB by default instead of 64, as the CCRL testers find helpful. The speed is the same; starting takes 17 ms instead of 7.
+- **UCI:** `go searchmoves`, `hashfull`, and node counts that include every thread. `labzero bench` searches a fixed set of positions; the node count is the same in every build.
+- **Measuring:** matches now start from 20,000 real positions (`tools/real_openings.epd`, picked by `scripts/make-openings.py` from the Stockfish evaluations Lichess publishes). The random openings used so far made new networks look better than they are.
+- **Tooling:** networks train almost three times faster. Self-play can start from real positions and also records positions from inside its searches.
 - **Lichess bot:** the Telegram messages show the number of the game out of the day's 100, the change of the rating and how the game ended.
 - **Checks:** every commit is tested before it is made, and the share of tested lines may not fall (`scripts/check-commit.py`). GitHub runs the tests of the tools, the bot and the page too.
 - **Removed:** functions nothing used, and 13 scripts from June for features the engine no longer has. The moves are the same as before.
-- **Corrected:** the middlegame piece-square tables of the old hand-written evaluation (`NnueFile` `none`) are Tomasz Michniewski's published ones, not our own as the code said.
+- **Removed:** the hand-written evaluation (`NnueFile` `none`), which the network replaced in 0.7.0. Its middlegame piece-square tables were Tomasz Michniewski's published ones, not our own as the code said.
 
 ## 0.8.0 — 2026-12-29
 

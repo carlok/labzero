@@ -17,7 +17,8 @@ use crate::smp::run_search;
 use crate::time::{Signals, TimeControl};
 use crate::tt::TranspositionTable;
 
-const DEFAULT_HASH_MB: usize = 64;
+/// What the CCRL testers find helpful as a default, together with one thread.
+const DEFAULT_HASH_MB: usize = 256;
 const MAX_HASH_MB: usize = 4096;
 const MAX_THREADS: usize = 64;
 pub const SEARCH_STACK: usize = 16 << 20;
@@ -182,7 +183,7 @@ impl Engine {
             say("bestmove 0000");
             return;
         }
-        if !tc.ponder {
+        if !tc.ponder && tc.searchmoves.is_empty() {
             if let Some(mv) = self.book.probe(&self.board) {
                 say(&format!("bestmove {}", mv.to_uci()));
                 return;
@@ -271,12 +272,13 @@ impl Engine {
 fn print_info(i: &SearchInfo) {
     let pv: Vec<String> = i.pv.iter().map(|m| m.to_uci()).collect();
     say(&format!(
-        "info depth {} seldepth {} {} nodes {} nps {} time {} pv {}",
+        "info depth {} seldepth {} {} nodes {} nps {} hashfull {} time {} pv {}",
         i.depth,
         i.seldepth,
-        format_uci_score(i.score),
+        format_uci_score(i.score) + if i.lower_bound { " lowerbound" } else { "" },
         i.nodes,
         i.nodes * 1000 / i.time_ms.max(1),
+        i.hashfull,
         i.time_ms,
         pv.join(" ")
     ));
@@ -328,6 +330,12 @@ fn parse_go(rest: &str) -> TimeControl {
             "free" => tc.free_ms = number(),
             "bank" => tc.bank_ms = number(),
             "infinite" => tc.infinite = true,
+            "searchmoves" => {
+                while let Some(mv) = it.peek().and_then(|w| Move::from_uci(w)) {
+                    tc.searchmoves.push(mv);
+                    it.next();
+                }
+            }
             "ponder" => tc.ponder = true,
             _ => {}
         }

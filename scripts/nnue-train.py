@@ -82,9 +82,12 @@ class Net(torch.nn.Module):
         """`rounded` applies the export rounding but lets gradients through."""
         r = (lambda w, s: w + (torch.round(w * s) / s - w).detach()) if rounded else (lambda w, s: w)
         w, b = r(self.weights(), QA), r(self.bias, QA)
-        w = torch.cat([w, torch.zeros_like(w[:1])])  # last row: empty slot
-        hid = [torch.nn.functional.embedding(x, w).sum(1) + b for x in features(f, self.table, self.zones)]
-        a = torch.cat(hid, 1).clamp(0, 1).square()
+        # A full 0/1 matrix times the weights: more arithmetic than looking up the 32 rows,
+        # but a GPU does it almost three times as fast. The last column is the empty slot.
+        rows = torch.cat(features(f, self.table, self.zones))
+        ones = torch.zeros(len(rows), 768 * self.zones + 1, device=rows.device).scatter_(1, rows, 1.0)
+        own, opp = (ones[:, :-1] @ w + b).chunk(2)
+        a = torch.cat([own, opp], 1).clamp(0, 1).square()
         return torch.nn.functional.linear(a, r(self.out.weight, QB), self.out.bias).gather(1, bucket[:, None])[:, 0]
 
     def clip(self):

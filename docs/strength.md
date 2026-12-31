@@ -68,6 +68,7 @@ opponents.
 | 0.7.0 → network with 512 instead of 256 neurons, more training data | 1,000 | +116 Elo [+101, +132] |
 | → second thread keeps what it learned (two threads) | 1,500 | +11 Elo [+1, +22] |
 | → large memory pages (Linux) | 1,200 | +12 Elo [−0, +25] |
+| 0.8.0 → 0.9.0 (new network, tuned search, faster) | 10,000 | +62 Elo [+58, +67] |
 
 ## How to read the figures
 

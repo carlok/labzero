@@ -123,3 +123,30 @@ fn the_book_answers_for_both_colours_with_legal_moves() {
     assert!(lines.iter().any(|l| l.starts_with('!')));
     assert!(lines.iter().any(|l| !l.starts_with('!')));
 }
+
+/// Without any time it plays no game, but it opens its files and reports.
+#[test]
+fn datagen_writes_one_set_of_files_per_thread() {
+    let out = file("selfplay");
+    let starts = file("starts.epd");
+    std::fs::write(&starts, "8/8/4k3/8/8/3KP3/8/8 w - - 0 1\n").unwrap();
+    let args = [
+        out.to_str().unwrap(),
+        "2",
+        "0",
+        "300",
+        "1",
+        "-",
+        starts.to_str().unwrap(),
+    ];
+    let said = run(env!("CARGO_BIN_EXE_datagen"), &args);
+    assert!(String::from_utf8_lossy(&said.stdout).starts_with("games 0 (0 from real positions)"));
+    for end in ["0.bin", "0.real", "0.tree", "1.bin", "1.real", "1.tree"] {
+        assert_eq!(
+            std::fs::metadata(file(&format!("selfplay.{end}")))
+                .unwrap()
+                .len(),
+            0
+        );
+    }
+}

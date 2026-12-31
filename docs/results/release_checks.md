@@ -65,17 +65,45 @@ lower than for the version before. The result also goes into [why.md](../why.md)
 
 The Release workflow does this by itself with the Windows and Linux programs, and publishes
 nothing if one of them has something to fix. To try it before there is a tag, start the workflow
-by hand, which only builds and checks. On your own computer, with nothing else running:
+by hand, which only builds and checks.
+
+Before the tag, also run it on your own computer, with nothing else running. Always take the
+newest version from [PyPI](https://pypi.org/project/engine-ready/), not a copy of its source, and
+give it the program that will be released, under the name it will be released with:
 
 ```bash
-uvx engine-ready@latest NEW
+uvx engine-ready@latest --option "NnueFile=$PWD/engine/nets/default.lzc" NEW
 ```
+
+The option makes it try a network from a file too. Record which version of engine-ready it was.
 
 **Pass:** nothing to fix (`FIX`) on any system. Read the `LOOK` lines too.
 
 ## Record
 
 Newest first.
+
+### 31 December 2026: version 0.9.0
+
+Old version: 0.8.0. `labzero bench`: 1,336,054.
+
+- **Laboratory:** +62 Elo [+58, +67], 58.9% of 10,000 games (3001 wins, 5775 draws, 1224
+  losses) from real openings. Passed. +55 [+45, +65] in 1,000 longer games
+  ([details](match_results_2026-12.md#version-090-against-080-31-december)).
+- **40 moves in a fixed time, two threads:** +56 Elo [+48, +64] in 2,000 games, all played to the end. Passed.
+  This is a repeat: in the first match (+45 [+37, +54]) three games broke off, probably because the
+  Mac went onto its battery.
+- **Real games:** 10,328 positions from 161 games (29 to 31 December). Passed, without a clear gain. Points
+  given away per 100 moves: 0.80 → 0.82, change −0.02 [−0.19, +0.12]. With six or more pieces, 9,113 positions:
+  0.66 → 0.57, change +0.09 [−0.01, +0.20], serious mistakes 166 → 148. With fewer pieces the new version seems to
+  make more of them, 83 → 143, but 79 and 141 of these are no mistakes: they are positions with a bishop and the wrong
+  rook's pawn, most from three drawn games. Every move draws there; 0.9.0 knows it, and Stockfish's score at one million
+  positions does not. Of the 37 costly moves in lost games, the new version avoids 20, the old one 17.
+- **Reasons:** 95.8% of 1,397 true [94.7%, 96.8%], as it expects itself (95.8%). Passed. On 30 December,
+  before the new network, it was 95.5%.
+- **Ready for testers:** engine-ready 1.1.0 from PyPI, on macOS: nothing to fix, nothing to look at, 11
+  checks fine.
+- **On Lichess afterwards:** the bot plays with it since 31 December, 21:54 UTC. Too early for a result.
 
 ### 29 December 2026: version 0.8.0
 

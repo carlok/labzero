@@ -209,6 +209,19 @@ impl TranspositionTable {
             .store(self.age.load(Relaxed).wrapping_add(1) & AGE_MASK, Relaxed);
     }
 
+    /// Entries written by the current search, in thousandths, from a sample.
+    pub fn hashfull(&self) -> u32 {
+        let age = self.age.load(Relaxed);
+        let sample = self.buckets.iter().take(250).flat_map(|b| &b.0);
+        let (mut used, mut seen) = (0, 0);
+        for e in sample {
+            let data = e.data.load(Relaxed);
+            used += (data != 0 && age_of(data) == age) as u32;
+            seen += 1;
+        }
+        1000 * used / seen.max(1)
+    }
+
     #[inline(always)]
     fn bucket(&self, key: u64) -> &Bucket {
         let i = (key as u128 * self.buckets.len() as u128) >> 64;
@@ -252,6 +265,24 @@ impl TranspositionTable {
             }
         }
         None
+    }
+
+    /// Keep a static evaluation for later visits, but only in a free slot or over
+    /// an entry of an older search: a search result is worth more.
+    pub fn store_eval(&self, key: u64, eval: i32, ply: usize, pv: bool) {
+        let age = self.age.load(Relaxed);
+        let entries = self.bucket(key).0.iter().map(|e| e.data.load(Relaxed));
+        let worst = entries.min_by_key(|&d| {
+            let behind = age.wrapping_sub(age_of(d)) & AGE_MASK;
+            match d {
+                0 => i32::MIN,
+                _ => depth_of(d) - 4 * behind as i32,
+            }
+        });
+        if worst.is_some_and(|d| d == 0 || age_of(d) != age) {
+            // The lowest possible bound: true, and it cuts nothing.
+            self.store(key, 0, TtFlag::Lower, -32_000, eval, None, ply, pv);
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -370,5 +401,24 @@ mod tests {
     #[test]
     fn size_matches_request() {
         assert_eq!(TranspositionTable::new(16).size_mb(), 16);
+    }
+
+    #[test]
+    fn static_evaluations_never_push_out_results_of_this_search() {
+        let tt = TranspositionTable::new(1);
+        // Keys that all fall into the first bucket.
+        for key in 1..=8 {
+            tt.store(key, 1, TtFlag::Exact, 10, 5, None, 0, false);
+        }
+        let kept = |tt: &TranspositionTable| (1..=8).filter(|&k| tt.probe(k, 0).is_some()).count();
+        let before = kept(&tt);
+        tt.store_eval(100, 77, 0, false);
+        assert!(tt.probe(100, 0).is_none());
+        assert_eq!(kept(&tt), before);
+        tt.new_search();
+        tt.store_eval(100, 77, 0, false);
+        let hit = tt.probe(100, 0).expect("replaces an old entry");
+        assert_eq!((hit.eval, hit.best_move), (77, None));
+        assert!(hit.flag == TtFlag::Lower && hit.score < -31_000);
     }
 }

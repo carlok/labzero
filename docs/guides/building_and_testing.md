@@ -82,8 +82,20 @@ A change is judged by a match between the old and the new engine:
 
 ```bash
 cargo run --release -p labzero-tools --bin matchrun -- --a NEW --b OLD \
-  --openings tools/release_openings.epd --games 1000 --conc 8 --bank 1500 --inc 15
+  --openings tools/real_openings.epd --games 1000 --conc 8 --bank 1500 --inc 15
 ```
+
+`tools/real_openings.epd` holds 20,000 level positions from real play, each with
+different pawns. The 1,178 random ones in `tools/release_openings.epd` stay as a second
+test: they flatter new networks, probably because those learned from games with such
+openings.
+
+`--movestogo 40` gives both sides the `--bank` again after every 40 moves, as in the
+40-move controls of the rating lists. Two threads, for example, are
+`--a-opt Threads=2 --b-opt Threads=2`, with half the `--conc`.
+
+`labzero bench` searches 24 positions and prints the nodes and the speed. The node
+count must be the same in every build of the same source.
 
 New versions go through the [release checks](../results/release_checks.md). How the
 published figures are measured is explained under [strength](../strength.md).
@@ -96,11 +108,11 @@ for matches against a weakened Stockfish; see
 
 1. Run the release checks and record them.
 2. Set the version in `engine/Cargo.toml` and add it to `CHANGELOG.md`.
-3. Push a tag such as `v0.8.0`. GitHub then builds the programs for Windows, macOS and
+3. Push a tag such as `v0.9.0`. GitHub then builds the programs for Windows, macOS and
    Linux, checks them and publishes them
    ([release.yml](../../.github/workflows/release.yml)). To build and check without
    publishing: `gh workflow run release.yml`. The version is part of every file name, as
-   in `labzero-0.8.0-windows-x86_64-avx2.exe`.
+   in `labzero-0.9.0-windows-x86_64-avx2.exe`.
 4. Change the five download links in `site/index.html` to the new version. Until then the
    page offers the previous one.
 5. When the bot starts to play with the new version, add its first game to `VERSIONS` in

@@ -7,7 +7,7 @@ Engine name: `labzero`
 | Command | Supported |
 |---------|-----------|
 | `uci` | yes — responds with `id`, options, `uciok` |
-| `id version` | yes — semver from Cargo.toml (e.g. `0.8.0`) |
+| `id version` | yes — semver from Cargo.toml (e.g. `0.9.0`) |
 | `isready` | yes — responds with `readyok` |
 | `ucinewgame` | yes — clears transposition table |
 | `position startpos` | yes |
@@ -46,12 +46,12 @@ Answers AI assistants over the Model Context Protocol instead of UCI:
 
 | Option | Type | Default | Notes |
 |--------|------|---------|-------|
-| `Hash` | spin (MB) | 64 | Transposition table size (1–4096) |
+| `Hash` | spin (MB) | 256 | Transposition table size (1–4096) |
 | `Threads` | spin | 1 | Search threads (1–64) |
 | `Ponder` | check | false | Accepted for GUIs; pondering is driven by `go ponder` |
 | `OwnBook` | check | false | Enable opening book |
 | `BookFile` | string | — | UCI move lines from the start position; `!` marks an opponent's move |
-| `NnueFile` | string | embedded | Replace the built-in network (`none` = hand-written evaluation) |
+| `NnueFile` | string | embedded | Replace the built-in network |
 | `MoveOverhead` | spin (ms) | 10 | Taken off every clock |
 | `PlyCap` | spin | 0 | The game is drawn at this ply (for events that cap game length); 0 = no cap |
 
@@ -61,7 +61,7 @@ one reserve for the whole game, spent only beyond `F`.
 With `LABZERO_TUNE` set in the environment, `uci` also lists the search
 constants in `engine/src/tune.rs`; they can be set by name either way.
 
-Search emits `info depth seldepth score nodes nps time pv` after each completed iterative-deepening iteration.
+Search emits `info depth seldepth score nodes nps time pv` after each completed iterative-deepening iteration. If the search is cut short after an iteration has found a better move, a last line shows that move with `score ... lowerbound`, so the last `pv` always starts with `bestmove`.
 
 ## Protocol matrix
 

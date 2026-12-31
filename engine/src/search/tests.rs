@@ -96,10 +96,75 @@ fn stops_on_time_and_returns_a_legal_move() {
     assert!((55..250).contains(&used), "used {used} ms");
 }
 
+/// Match programs compare the two, also when the search is cut short just after
+/// an iteration has found a better move.
+#[test]
+fn last_line_starts_with_the_move_played() {
+    let mut cut_short = 0;
+    for fen in [
+        STARTPOS_FEN,
+        "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
+        "rnbqkb1r/pppp1p1p/6p1/3np3/8/3PBPP1/PPP1P2P/RN1QKBNR w KQkq - 0 5",
+        "rnbqk1nr/ppp1b1pp/4p3/3p1p2/8/N3P1P1/PPPPQP1P/R1B1KBNR w KQkq - 1 5",
+    ] {
+        let board = Board::from_fen(fen).unwrap();
+        for nodes in (100..6_000).step_by(100) {
+            let mut last = None;
+            let mut keep = |i: &SearchInfo| last = Some(i.clone());
+            let limits = SearchLimits::fixed_nodes(nodes);
+            let r = Searcher::standalone(1).think(&board, limits, Some(&mut keep));
+            let last = last.expect("a line");
+            assert_eq!(last.pv.first(), r.best_move.as_ref(), "{fen}, {nodes}");
+            cut_short += last.lower_bound as u32;
+        }
+    }
+    assert!(cut_short > 0, "the case this test is about never came up");
+}
+
 #[test]
 fn search_leaves_accumulators_and_board_consistent() {
     let fen = "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1";
     let mut s = Searcher::standalone(8);
     let r = s.think(&Board::from_fen(fen).unwrap(), SearchLimits::fixed(9), None);
     assert!(r.depth == 9 && r.nodes > 1000);
+}
+
+/// The quiet moves out of check are ordered by the squares the enemy attacks.
+#[test]
+fn check_evasions_know_the_attacked_squares() {
+    let mut b = Board::from_fen("4k3/8/8/8/1b6/8/8/R3K2R w KQ - 0 1").unwrap();
+    assert!(b.checkers() != 0);
+    let mut s = Searcher::standalone(1);
+    s.think(&b, SearchLimits::fixed(1), None);
+    s.stack[PAD].threats = 0;
+    s.tt.clear();
+    s.qsearch::<false>(&mut b, 0, -1, 0);
+    assert_eq!(s.stack[PAD].threats, b.attack_map(b.stm.opposite()));
+}
+
+/// Bishop and rook's pawn, the corner out of the bishop's reach, the king beside it.
+/// Shortcuts of the search and learned corrections must not find a win here.
+#[test]
+fn a_bishop_that_misses_the_corner_never_wins() {
+    for fen in [
+        "1k6/8/K7/8/PB6/8/8/8 b - - 0 1",
+        "1k6/8/PB6/8/8/5K2/8/8 b - - 0 1",
+        "k7/8/PB6/8/8/5K2/8/8 w - - 0 1",
+        "5k2/8/8/4b3/8/7p/8/6K1 b - - 0 1",
+    ] {
+        let mut s = Searcher::standalone(8);
+        let board = Board::from_fen(fen).unwrap();
+        let r = s.think(&board, SearchLimits::fixed_nodes(100_000), None);
+        assert_eq!(r.score, 0, "{fen}");
+    }
+}
+
+/// Black is far behind, but takes the last piece: a draw, however little it wins.
+#[test]
+fn a_lone_king_may_always_take_the_last_piece() {
+    let mut b = Board::from_fen("8/8/8/8/8/6K1/1k6/R7 b - - 0 1").unwrap();
+    let mut s = Searcher::standalone(1);
+    s.think(&b, SearchLimits::fixed(1), None);
+    s.tt.clear();
+    assert_eq!(s.qsearch::<false>(&mut b, 0, -100, -99), 0);
 }

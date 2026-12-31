@@ -62,13 +62,6 @@ score_pct = grab(r"labzero %:\s*([\d.]+)")
 perf_m = re.search(r"perf est:\s*(\d+|n/a)", body)
 perf = perf_m.group(1) if perf_m else "n/a"
 
-# Optional env tags (not in log header today — pass via filename / notes)
-notes = ""
-if "LABZERO_EVAL_PARAMS" in os.environ:
-    notes = f"params={Path(os.environ['LABZERO_EVAL_PARAMS']).name}"
-if "LABZERO_NNUE" in os.environ:
-    notes = (notes + " " if notes else "") + f"nnue={Path(os.environ['LABZERO_NNUE']).name}"
-
 date = ts[:10] if len(ts) >= 10 else datetime.now(timezone.utc).strftime("%Y-%m-%d")
 artifact = txt_path.name
 
@@ -84,7 +77,7 @@ Manual rows OK — keep handicap + threads in Notes.
 |------|---------------------|-----|-------|-------|---------|------|----------|-------|
 """
 
-row = f"| {date} | {b_strength} | {tc} | {games} | {wld} | {score_pct}% | {perf} | `{artifact}` | {notes or '—'} |"
+row = f"| {date} | {b_strength} | {tc} | {games} | {wld} | {score_pct}% | {perf} | `{artifact}` | — |"
 
 if not ladder_path.exists():
     ladder_path.parent.mkdir(parents=True, exist_ok=True)

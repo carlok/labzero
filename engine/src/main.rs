@@ -23,6 +23,19 @@ fn main() {
         return;
     }
 
+    if args.len() >= 2 && args[1] == "bench" {
+        // labzero bench [depth]   -> the same node count on every machine.
+        let depth = args.get(2).and_then(|s| s.parse().ok());
+        let work = move || labzero::bench::print(depth.unwrap_or(labzero::bench::DEPTH));
+        let worker = std::thread::Builder::new().stack_size(uci::SEARCH_STACK);
+        worker
+            .spawn(work)
+            .expect("spawn bench")
+            .join()
+            .expect("bench");
+        return;
+    }
+
     if args.len() >= 2 && args[1] == "eval" {
         // labzero eval <fen>   -> prints the static eval (cp, side-to-move
         // relative) used by search. Doubles as the Python<->Rust
@@ -32,10 +45,7 @@ fn main() {
         if let Some(path) = args.get(3) {
             labzero::nnue::load_from_file(path).expect("network");
         }
-        println!(
-            "{}",
-            labzero::nnue::evaluate(&board).unwrap_or_else(|| labzero::eval::evaluate(&board))
-        );
+        println!("{}", labzero::nnue::evaluate(&board));
         return;
     }
 

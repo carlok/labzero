@@ -25,12 +25,6 @@ These are published, widely used methods. The code is original, and so are the c
 in `tune.rs`, which were set by our own matches. The piece values that weigh exchanges
 (`see.rs`) are common ones.
 
-The old hand-written evaluation (`eval.rs`), used only with `NnueFile=none`, has the
-middlegame piece-square tables and piece values of Tomasz Michniewski's
-[Simplified Evaluation Function](https://www.chessprogramming.org/Simplified_Evaluation_Function).
-Until 31 December 2026 the code called these tables original, which was wrong. The next
-version no longer has them.
-
 With several threads, each one keeps its history tables from one move to the next.
 Until 29 December only the first did, and the others started from nothing on every
 move: +11 Elo [+1, +22] with two threads.
@@ -45,15 +39,16 @@ threads on the bot's server, same moves.
 768 piece-square inputs per side, mirrored by king file → 512 → 8 outputs chosen
 by piece count. The format also allows separate weights for four king zones; the
 network in use has one set for all, because zones have not won a match yet.
-Weights started from random numbers. Training data, about 110 million positions:
+Weights started from random numbers. Training data: 184 million positions, all from
+labzero's own self-play at 4,000 nodes per move, labelled with its own scores and, to a
+small part, the game results.
 
-1. 98% from labzero's own self-play at 4,000 nodes per move, labelled with its own
-   scores and the game results;
-2. 2% (2.2 million) public positions with Stockfish evaluations, the same set as the
-   earlier v3 network, quiet ones only.
-
-Self-play mattered most: see the
-[match results](../results/match_results_2026-12.md).
+Up to version 0.8.0, 2% of the positions were public ones with Stockfish evaluations.
+They are gone; a few of them, kept apart, only measure the error. Two indirect traces are
+left. The scores come from earlier labzero networks, and those had learned partly from
+such evaluations. And about a quarter of the newest games start from real positions that
+were picked as level by Stockfish's evaluation. More self-play made up for them and more: see the
+[match results](../results/match_results_2026-12.md#towards-version-090-31-december).
 
 Two lessons. Width needs data: trained on analysis positions alone, a 512-wide
 network had lower error on held-out ones and still lost to a 256-wide one; with
@@ -79,7 +74,8 @@ plus a reserve for the game.
 | Tool | Use |
 |------|-----|
 | `tools/src/bin/matchrun.rs` | matches on a clock or at fixed nodes, paired statistics, SPRT, SPSA |
-| `tools/src/bin/datagen.rs` | self-play training data |
+| `tools/src/bin/datagen.rs` | self-play training data, from random openings and real positions |
+| `scripts/make-openings.py` | picks starting positions from public evaluated positions |
 | `tools/src/bin/prep.rs` | convert evaluated positions |
 | `tools/src/bin/bookgen.rs` | opening book from our own searches |
 | `engine/src/polyglot.rs` | reads Polyglot books: set `BookFile` to a `.bin` file and `OwnBook` to true |
@@ -91,4 +87,10 @@ Removed from the engine in December 2026: the `LABZERO_NNUE*` and `LABZERO_ROOT_
 environment variables and the `labzero selfplay` command. `NnueFile` and
 `tools/src/bin/datagen.rs` replace them. The scripts that needed them are gone too
 (`host-sprint-*.sh`, `host-kill-sprint.sh`, `host-nnue-*`, `host-policy-*`, `host-oracle-train.py`);
-the last commit that has them is `9b7b4f1`. Parts of `host-nps-bench.sh` still name them.
+the last commit that has them is `9b7b4f1`.
+
+The hand-written evaluation, `NnueFile=none`, `LABZERO_EVAL_PARAMS` and `host-spsa.sh`, which
+tuned it, followed on 31 December 2026. The network had made them superfluous. The code also called its
+middlegame piece-square tables original, and they were not: they are those of Tomasz
+Michniewski's [Simplified Evaluation Function](https://www.chessprogramming.org/Simplified_Evaluation_Function),
+published for anyone to use.

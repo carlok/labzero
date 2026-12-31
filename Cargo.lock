@@ -53,7 +53,7 @@ dependencies = [
 
 [[package]]
 name = "labzero"
-version = "0.8.0"
+version = "0.9.0"
 
 [[package]]
 name = "labzero-tools"
@@ -64,7 +64,7 @@ dependencies = [
 
 [[package]]
 name = "labzero-web"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "labzero",
 ]

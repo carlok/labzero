@@ -19,6 +19,8 @@ pub fn run_search(
     ply_cap: u32,
     on_info: &mut (dyn FnMut(&SearchInfo) + Send),
 ) -> SearchResult {
+    main.signals.done.store(false, Relaxed);
+    main.signals.helper_nodes.store(0, Relaxed);
     main.tt.new_search();
     let limits = SearchLimits::new(tc, board, ply_cap);
     if threads <= 1 {
@@ -30,11 +32,14 @@ pub fn run_search(
     });
     let result = thread::scope(|scope| {
         for helper in &mut helpers {
+            let only = limits.only.clone();
             thread::Builder::new()
                 .stack_size(STACK_BYTES)
                 .spawn_scoped(scope, move || {
                     let unlimited = SearchLimits {
                         ply_cap,
+                        only,
+                        helper: true,
                         ..SearchLimits::fixed(crate::search::MAX_DEPTH)
                     };
                     helper.think(board, unlimited, None);
@@ -42,7 +47,7 @@ pub fn run_search(
                 .expect("spawn helper");
         }
         let result = main.think(board, limits, Some(on_info));
-        main.signals.stop.store(true, Relaxed);
+        main.signals.done.store(true, Relaxed);
         result
     });
     main.helpers = helpers;
