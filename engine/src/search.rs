@@ -49,6 +49,8 @@ pub struct SearchInfo {
     pub depth: u32,
     pub seldepth: u32,
     pub score: i32,
+    /// The iteration was cut short, so the score can only be this or better.
+    pub lower_bound: bool,
     pub nodes: u64,
     pub time_ms: u64,
     pub hashfull: u32,
@@ -203,6 +205,7 @@ pub struct Searcher {
     stopped: bool,
     root_depth: i32,
     root_best: Option<Move>,
+    root_score: i32,
     root_ply: u32,
     best_move_nodes: u64,
     root_moves: Vec<Move>,
@@ -258,6 +261,7 @@ impl Searcher {
             stopped: false,
             root_depth: 0,
             root_best: None,
+            root_score: 0,
             root_ply: 0,
             best_move_nodes: 0,
             root_moves: Vec::new(),
@@ -287,7 +291,8 @@ impl Searcher {
         self.corr_cont.fill(0);
     }
 
-    /// Search `board`. `on_info` runs after every finished iteration.
+    /// Search `board`. `on_info` runs after every finished iteration, and at the end
+    /// if an unfinished one has changed the move.
     pub fn think(
         &mut self,
         board: &Board,
@@ -343,15 +348,7 @@ impl Searcher {
             result.score = score;
             result.depth = depth as u32;
             if let Some(cb) = on_info.as_deref_mut() {
-                cb(&SearchInfo {
-                    depth: depth as u32,
-                    seldepth: self.seldepth as u32,
-                    score,
-                    nodes: self.nodes + self.signals.helper_nodes.load(Relaxed),
-                    time_ms: self.signals.elapsed_ms(),
-                    hashfull: self.tt.hashfull(),
-                    pv,
-                });
+                cb(&self.info(score, false, pv));
             }
             // A mate this close to the search depth will not get shorter.
             if score.abs() >= MATE_BOUND && depth > 2 * (MATE_SCORE - score.abs()) + 8 {
@@ -386,6 +383,14 @@ impl Searcher {
             // The unfinished iteration already found a better move.
             result.best_move = self.root_best;
             result.ponder = None;
+            if let Some(cb) = on_info {
+                let mut pv = self.pv[0].clone();
+                if pv.is_empty() {
+                    // A new search with a wider window has cleared the line.
+                    pv.extend(self.root_best);
+                }
+                cb(&self.info(self.root_score, true, pv));
+            }
         }
         if result.ponder.is_none() {
             // Guess the reply from the hash table.
@@ -399,6 +404,19 @@ impl Searcher {
         }
         result.nodes = self.nodes;
         result
+    }
+
+    fn info(&self, score: i32, lower_bound: bool, pv: Vec<Move>) -> SearchInfo {
+        SearchInfo {
+            depth: self.root_depth as u32,
+            seldepth: self.seldepth as u32,
+            score,
+            lower_bound,
+            nodes: self.nodes + self.signals.helper_nodes.load(Relaxed),
+            time_ms: self.signals.elapsed_ms(),
+            hashfull: self.tt.hashfull(),
+            pv,
+        }
     }
 
     fn time_is_up(&self) -> bool {
@@ -951,6 +969,7 @@ impl Searcher {
                     }
                     if root {
                         self.root_best = Some(mv);
+                        self.root_score = score;
                         self.best_move_nodes = self.nodes - before;
                     }
                     if score >= beta {

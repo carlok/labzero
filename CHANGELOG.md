@@ -7,6 +7,7 @@
 - **Fixed:** with two or more threads, a search that ended by itself while pondering sent `bestmove` before `ponderhit`. Moves out of check were tried in a poor order.
 - **Fixed:** a lone king that could take the last dangerous piece, and so draw, was not always seen to do it at the end of a line.
 - **Drawn endings:** a bishop and rook's pawns that cannot win, because the bishop misses the corner and the king is there, now count as a draw at once. With bishops of opposite colours the score is lowered, depending on the passed pawns; the amounts were measured on 90,000 positions from self-play.
+- **Fixed:** the last `info` line always starts with the move that is played. When time ran out just after a better move was found, that move was played but not shown, and fastchess warned about it. The moves are the same as before.
 - **Speed:** static evaluations are kept in the hash table, so the network runs less often; the same search takes about 3% less time.
 - **UCI:** `go searchmoves`, `hashfull`, and node counts that include every thread. `labzero bench` searches a fixed set of positions; the node count is the same in every build.
 - **Measuring:** matches now start from 20,000 real positions (`tools/real_openings.epd`, picked by `scripts/make-openings.py` from the Stockfish evaluations Lichess publishes). The random openings used so far made new networks look better than they are.

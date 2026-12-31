@@ -96,6 +96,31 @@ fn stops_on_time_and_returns_a_legal_move() {
     assert!((55..250).contains(&used), "used {used} ms");
 }
 
+/// Match programs compare the two, also when the search is cut short just after
+/// an iteration has found a better move.
+#[test]
+fn last_line_starts_with_the_move_played() {
+    let mut cut_short = 0;
+    for fen in [
+        STARTPOS_FEN,
+        "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
+        "rnbqkb1r/pppp1p1p/6p1/3np3/8/3PBPP1/PPP1P2P/RN1QKBNR w KQkq - 0 5",
+        "rnbqk1nr/ppp1b1pp/4p3/3p1p2/8/N3P1P1/PPPPQP1P/R1B1KBNR w KQkq - 1 5",
+    ] {
+        let board = Board::from_fen(fen).unwrap();
+        for nodes in (100..6_000).step_by(100) {
+            let mut last = None;
+            let mut keep = |i: &SearchInfo| last = Some(i.clone());
+            let limits = SearchLimits::fixed_nodes(nodes);
+            let r = Searcher::standalone(1).think(&board, limits, Some(&mut keep));
+            let last = last.expect("a line");
+            assert_eq!(last.pv.first(), r.best_move.as_ref(), "{fen}, {nodes}");
+            cut_short += last.lower_bound as u32;
+        }
+    }
+    assert!(cut_short > 0, "the case this test is about never came up");
+}
+
 #[test]
 fn search_leaves_accumulators_and_board_consistent() {
     let fen = "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1";
