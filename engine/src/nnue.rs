@@ -141,26 +141,21 @@ fn screlu_dot(x: &Row, w: &Row) -> i64 {
     sum as i64
 }
 
-static NET: LazyLock<RwLock<Option<&'static Network>>> = LazyLock::new(|| {
+static NET: LazyLock<RwLock<&'static Network>> = LazyLock::new(|| {
     let embedded: &[u8] = include_bytes!("../nets/default.lzc");
-    let net = Network::from_bytes(embedded).ok();
-    RwLock::new(net.map(|n| &*Box::leak(Box::new(n))))
+    let net = Network::from_bytes(embedded).expect("built-in network");
+    RwLock::new(Box::leak(Box::new(net)))
 });
 
-/// The active network, if any. Loaded networks live until the process exits.
-pub fn active() -> Option<&'static Network> {
+/// The active network. Loaded networks live until the process exits.
+pub fn active() -> &'static Network {
     *NET.read().unwrap()
 }
 
-/// Replace the active network; `none` switches to the hand-written evaluation.
+/// Replace the active network.
 pub fn load_from_file(path: &str) -> Result<(), String> {
-    let net = if path == "none" {
-        None
-    } else {
-        let bytes = std::fs::read(path).map_err(|e| format!("nnue: cannot read {path}: {e}"))?;
-        Some(&*Box::leak(Box::new(Network::from_bytes(&bytes)?)))
-    };
-    *NET.write().unwrap() = net;
+    let bytes = std::fs::read(path).map_err(|e| format!("nnue: cannot read {path}: {e}"))?;
+    *NET.write().unwrap() = Box::leak(Box::new(Network::from_bytes(&bytes)?));
     Ok(())
 }
 
@@ -422,11 +417,11 @@ impl AccStack {
 }
 
 /// Evaluate one position from scratch.
-pub fn evaluate(board: &Board) -> Option<i32> {
-    let net = active()?;
+pub fn evaluate(board: &Board) -> i32 {
+    let net = active();
     let mut stack = AccStack::new(0);
     stack.reset(board);
-    Some(stack.evaluate(net, board))
+    stack.evaluate(net, board)
 }
 
 #[cfg(test)]
@@ -451,9 +446,7 @@ mod tests {
 
     #[test]
     fn incremental_updates_match_full_evaluation() {
-        if let Some(net) = active() {
-            check_incremental_updates(net);
-        }
+        check_incremental_updates(active());
         check_incremental_updates(&zoned_network());
     }
 

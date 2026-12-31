@@ -85,4 +85,10 @@ Removed from the engine in December 2026: the `LABZERO_NNUE*` and `LABZERO_ROOT_
 environment variables and the `labzero selfplay` command. `NnueFile` and
 `tools/src/bin/datagen.rs` replace them. The scripts that needed them are gone too
 (`host-sprint-*.sh`, `host-kill-sprint.sh`, `host-nnue-*`, `host-policy-*`, `host-oracle-train.py`);
-the last commit that has them is `9b7b4f1`. Parts of `host-nps-bench.sh` still name them.
+the last commit that has them is `9b7b4f1`.
+
+The hand-written evaluation, `NnueFile=none`, `LABZERO_EVAL_PARAMS` and `host-spsa.sh`, which
+tuned it, followed on 31 December 2026. The network had made them superfluous. The code also called its
+middlegame piece-square tables original, and they were not: they are those of Tomasz
+Michniewski's [Simplified Evaluation Function](https://www.chessprogramming.org/Simplified_Evaluation_Function),
+published for anyone to use.

@@ -51,7 +51,7 @@ Answers AI assistants over the Model Context Protocol instead of UCI:
 | `Ponder` | check | false | Accepted for GUIs; pondering is driven by `go ponder` |
 | `OwnBook` | check | false | Enable opening book |
 | `BookFile` | string | — | UCI move lines from the start position; `!` marks an opponent's move |
-| `NnueFile` | string | embedded | Replace the built-in network (`none` = hand-written evaluation) |
+| `NnueFile` | string | embedded | Replace the built-in network |
 | `MoveOverhead` | spin (ms) | 10 | Taken off every clock |
 | `PlyCap` | spin | 0 | The game is drawn at this ply (for events that cap game length); 0 = no cap |
 

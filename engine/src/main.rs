@@ -45,10 +45,7 @@ fn main() {
         if let Some(path) = args.get(3) {
             labzero::nnue::load_from_file(path).expect("network");
         }
-        println!(
-            "{}",
-            labzero::nnue::evaluate(&board).unwrap_or_else(|| labzero::eval::evaluate(&board))
-        );
+        println!("{}", labzero::nnue::evaluate(&board));
         return;
     }
 

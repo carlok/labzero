@@ -42,9 +42,7 @@ run_one() {
 
   local output
   output="$(
-    env -u LABZERO_NNUE -u LABZERO_NNUE_MODE -u LABZERO_NNUE_SCALE \
-      -u LABZERO_POLICY -u LABZERO_POLICY_MODE -u LABZERO_EVAL_PARAMS \
-      LABZERO_ROOT_POLICY=raw ENGINE="${ENGINE}" THREADS="${threads}" HASH="${HASH}" DEPTH="${DEPTH}" FEN="${fen}" \
+    ENGINE="${ENGINE}" THREADS="${threads}" HASH="${HASH}" DEPTH="${DEPTH}" FEN="${fen}" \
       "${PYTHON_BIN}" - <<'PY'
 import os
 import subprocess

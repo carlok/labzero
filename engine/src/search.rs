@@ -195,7 +195,7 @@ pub struct Searcher {
     pv: Vec<Vec<Move>>,
     acc: AccStack,
     lmr: Reductions,
-    net: Option<&'static Network>,
+    net: &'static Network,
     limits: SearchLimits,
     target_ms: u64,
     nodes: u64,
@@ -252,7 +252,7 @@ impl Searcher {
                 made_for: (-1, -1),
                 table: boxed([0; 64]),
             },
-            net: None,
+            net: crate::nnue::active(),
             limits: SearchLimits::fixed(1),
             target_ms: 0,
             nodes: 0,
@@ -481,10 +481,7 @@ impl Searcher {
 
     #[inline]
     fn raw_eval(&mut self, board: &Board) -> i32 {
-        let raw = match self.net {
-            Some(net) => self.acc.evaluate(net, board),
-            None => crate::eval::evaluate(board),
-        };
+        let raw = self.acc.evaluate(self.net, board);
         crate::eval::opposite_bishops(board, raw) + crate::eval::endgame_drive(board)
     }
 
