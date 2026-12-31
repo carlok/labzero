@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.9.0 — 2026-12-31
+
+Against 0.8.0: +62 Elo [+58, +67] in 10,000 games at 1.5 s + 15 ms, +55 [+45, +65] in 1,000 games at 10 s + 0.1 s.
 
 - **"Why that move?":** the new command `why` gives the reasons for a move. Each one is tested by experiment and comes with the probability that it is true; Stockfish checks how often they are (`docs/why.md`, `scripts/check-reasons.py`). It does not change how LabZero plays.
 - **For AI assistants:** `labzero mcp` lets an assistant explain moves and review whole games with LabZero's tested reasons (Model Context Protocol).
