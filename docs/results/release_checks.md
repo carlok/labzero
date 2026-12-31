@@ -72,10 +72,10 @@ newest version from [PyPI](https://pypi.org/project/engine-ready/), not a copy o
 give it the program that will be released, under the name it will be released with:
 
 ```bash
-uvx engine-ready@latest NEW
+uvx engine-ready@latest --option "NnueFile=$PWD/engine/nets/default.lzc" NEW
 ```
 
-Record which version of engine-ready it was.
+The option makes it try a network from a file too. Record which version of engine-ready it was.
 
 **Pass:** nothing to fix (`FIX`) on any system. Read the `LOOK` lines too.
 
