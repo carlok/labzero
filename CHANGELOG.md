@@ -7,6 +7,7 @@
 - **Lichess bot:** the Telegram messages show the number of the game out of the day's 100, the change of the rating and how the game ended.
 - **Checks:** every commit is tested before it is made, and the share of tested lines may not fall (`scripts/check-commit.py`). GitHub runs the tests of the tools, the bot and the page too.
 - **Removed:** functions nothing used, and 13 scripts from June for features the engine no longer has. The moves are the same as before.
+- **Corrected:** the middlegame piece-square tables of the old hand-written evaluation (`NnueFile` `none`) are Tomasz Michniewski's published ones, not our own as the code said.
 
 ## 0.8.0 — 2026-12-29
 

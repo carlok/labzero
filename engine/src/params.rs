@@ -38,7 +38,7 @@ pub struct EvalParams {
 
 impl Default for EvalParams {
     fn default() -> Self {
-        // These are the historical hand-tuned weights; eval.rs now reads them
+        // The piece values are Tomasz Michniewski's, like the tables in eval.rs. It reads them
         // from here, so this struct is the single source of truth.
         EvalParams {
             material: [100, 320, 330, 500, 900, 0],

@@ -7,7 +7,10 @@ use crate::square::{
 
 use crate::params::eval_params;
 
-// Original piece-square tables (mg); eg derived with king/endgame adjustments.
+// The middlegame tables (mg) are not our own. They are those of Tomasz Michniewski's
+// Simplified Evaluation Function, with small differences for bishops and rooks:
+// https://www.chessprogramming.org/Simplified_Evaluation_Function
+// The endgame tables (eg) differ from his. All of this is used only with `NnueFile=none`.
 const PST_PAWN_MG: [i32; 64] = [
     0, 0, 0, 0, 0, 0, 0, 0, 5, 10, 10, -20, -20, 10, 10, 5, 5, -5, -10, 0, 0, -10, -5, 5, 0, 0, 0,
     20, 20, 0, 0, 0, 5, 5, 10, 25, 25, 10, 5, 5, 10, 10, 20, 30, 30, 20, 10, 10, 50, 50, 50, 50,

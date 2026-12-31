@@ -8,6 +8,7 @@ use crate::mov::{Move, MoveKind};
 use crate::piece::PieceKind;
 use crate::square::{bb, Square};
 
+/// Common values, published by Tomasz Michniewski among others (see `eval.rs`).
 pub const SEE_VALUES: [i32; 6] = [100, 320, 330, 500, 900, 20_000];
 
 /// Does the exchange started by `mv` win at least `threshold` centipawns?

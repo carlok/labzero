@@ -16,7 +16,7 @@ How the parts of the repository fit together. How the engine thinks is in the
 | `tt.rs` | Lock-free hash table, in 2 MB memory pages on Linux if available |
 | `see.rs` | What a sequence of captures on one square gains or loses |
 | `nnue.rs` | The neural network that evaluates positions (`engine/nets/default.lzc`, built in) |
-| `eval.rs`, `params.rs` | Hand-written evaluation, used with `NnueFile=none` |
+| `eval.rs`, `params.rs` | Old hand-written evaluation, used only with `NnueFile=none`; tables by Tomasz Michniewski |
 | `time.rs` | How long to think |
 | `why.rs` | Reasons for a move, each tested by experiment (["Why that move?"](../why.md)) |
 | `review.rs` | The turning points of a game, with their reasons |

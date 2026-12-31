@@ -11,7 +11,8 @@
 
 **Allowed**
 
-- General algorithms: bitboards, negamax, alpha-beta, perft, move ordering, PSTs written for this project
+- General algorithms: bitboards, negamax, alpha-beta, perft, move ordering
+- Published values and tables, if their author is named where they are used
 - Public specs: chess rules, UCI, FEN, perft result tables (for testing only)
 
 ## The network
