@@ -90,6 +90,10 @@ different pawns. The 1,178 random ones in `tools/release_openings.epd` stay as a
 test: they flatter new networks, probably because those learned from games with such
 openings.
 
+`--movestogo 40` gives both sides the `--bank` again after every 40 moves, as in the
+40-move controls of the rating lists. Two threads, for example, are
+`--a-opt Threads=2 --b-opt Threads=2`, with half the `--conc`.
+
 `labzero bench` searches 24 positions and prints the nodes and the speed. The node
 count must be the same in every build of the same source.
 

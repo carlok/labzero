@@ -7,11 +7,12 @@
 //!     [--conc 8] [--window 100] [--bank 6000] [--sprt 0,5] [--out log]
 //!     [--a-opt Name=Value]... [--b-opt Name=Value]... [--a-go movetime|bank|nodes:N]
 //!     [--b-go ...] [--a-ponder] [--b-ponder] [--pgn file]
-//!     [--spsa <params>] [--inc 33 [--lag 5]]
+//!     [--spsa <params>] [--inc 33 [--lag 5]] [--movestogo 40]
 //!
 //! With `--inc`, the clock is an ordinary one instead: `--bank` ms for the game
 //! plus `--inc` ms per move. Engines are told `--lag` ms less, as the Lichess bot
-//! does.
+//! does. With `--movestogo N`, every N moves bring another `--bank` ms, as in the
+//! 40-move controls of the rating lists; the increment is then 0 unless given.
 //!
 //! With `--spsa`, both sides run engine A and `--games` games tune the
 //! parameters listed in the file, one `name value min max step` per line.
@@ -137,6 +138,27 @@ struct Config {
     /// Ordinary clock with this increment instead of a free window.
     inc: Option<u64>,
     lag: u64,
+    /// Moves after which an ordinary clock gets the bank again.
+    movestogo: Option<u64>,
+}
+
+impl Config {
+    /// What an ordinary clock gains when a side has made its `made`-th move.
+    fn refill(&self, made: u64) -> u64 {
+        let control = self.movestogo.is_some_and(|n| made.is_multiple_of(n));
+        self.inc.unwrap_or(0) + if control { self.bank } else { 0 }
+    }
+
+    /// The words after `go` for an ordinary clock with this much left for White
+    /// and Black, when the side to move has made `made` moves.
+    fn real_clock(&self, left: [u64; 2], made: u64) -> String {
+        let inc = self.inc.unwrap_or(0).saturating_sub(self.lag);
+        let [w, b] = left.map(|t| t.saturating_sub(self.lag).max(1));
+        let control = self
+            .movestogo
+            .map_or(String::new(), |n| format!(" movestogo {}", n - made % n));
+        format!("wtime {w} btime {b} winc {inc} binc {inc}{control}")
+    }
 }
 
 struct GameEnd {
@@ -200,13 +222,11 @@ fn play(cfg: &Config, engines: &mut [Engine; 2], opening: &str, white: usize) ->
         };
         // The stock bridge spreads the bank over 30 moves.
         let left = 30.min((300 - moves.len() as u64).div_ceil(2)).max(1);
-        let real_clock = |bank: &[u64; 2]| {
-            let inc = cfg.inc.unwrap_or(0).saturating_sub(cfg.lag);
-            let [w, b] = [bank[white], bank[white ^ 1]].map(|t| t.saturating_sub(cfg.lag).max(1));
-            format!("wtime {w} btime {b} winc {inc} binc {inc}")
-        };
+        let made = moves.len() as u64 / 2;
+        let real_clock =
+            |bank: &[u64; 2], made| cfg.real_clock([bank[white], bank[white ^ 1]], made);
         let clock = match e.side.go.as_str() {
-            _ if cfg.inc.is_some() => real_clock(&bank),
+            _ if cfg.inc.is_some() => real_clock(&bank, made),
             "bank" => format!("free {} bank {}", cfg.window, bank[who]),
             fixed if fixed.starts_with("nodes") => fixed.replace(':', " "),
             _ => format!("movetime {}", cfg.window + bank[who] / left),
@@ -231,7 +251,7 @@ fn play(cfg: &Config, engines: &mut [Engine; 2], opening: &str, white: usize) ->
             return end(loser_score, "time", moves, bank);
         }
         match cfg.inc {
-            Some(inc) => bank[who] = bank[who] - used + inc,
+            Some(_) => bank[who] = bank[who] - used + cfg.refill(made + 1),
             None => bank[who] -= used.saturating_sub(cfg.window).min(bank[who]),
         }
         let mut words = reply.last().unwrap().split_whitespace().skip(1);
@@ -249,7 +269,7 @@ fn play(cfg: &Config, engines: &mut [Engine; 2], opening: &str, white: usize) ->
             let line = format!(" moves {} {p}", moves.join(" "));
             e.send(&format!("position fen {opening}{line}"));
             e.send(&match cfg.inc {
-                Some(_) => format!("go ponder {}", real_clock(&bank)),
+                Some(_) => format!("go ponder {}", real_clock(&bank, made + 1)),
                 None => format!("go ponder free {} bank {}", cfg.window, bank[who]),
             });
             e.pondering = Some(line);
@@ -435,6 +455,7 @@ fn main() {
         conc: 8,
         inc: None,
         lag: 0,
+        movestogo: None,
     };
     let (mut openings, mut sprt, mut pgn, mut label) = (
         String::new(),
@@ -461,6 +482,10 @@ fn main() {
             "--b-ponder" => cfg.sides[1].ponder = true,
             "--inc" => cfg.inc = Some(v().parse().unwrap()),
             "--lag" => cfg.lag = v().parse().unwrap(),
+            "--movestogo" => {
+                cfg.movestogo = Some(v().parse().unwrap());
+                cfg.inc.get_or_insert(0);
+            }
             "--window" => cfg.window = v().parse().unwrap(),
             "--bank" => cfg.bank = v().parse().unwrap(),
             "--games" => cfg.games = v().parse().unwrap(),
@@ -589,6 +614,38 @@ mod tests {
             reasons: HashMap::new(),
             plies: 0,
         }
+    }
+
+    fn ordinary_clock(inc: u64, lag: u64, movestogo: Option<u64>) -> Config {
+        Config {
+            sides: [Side::default(), Side::default()],
+            window: 100,
+            bank: 4_000,
+            games: 2,
+            conc: 1,
+            inc: Some(inc),
+            lag,
+            movestogo,
+        }
+    }
+
+    #[test]
+    fn a_clock_with_increment_tells_the_engine_less_than_it_has() {
+        let cfg = ordinary_clock(100, 30, None);
+        let words = cfg.real_clock([4_000, 20], 7);
+        assert_eq!(words, "wtime 3970 btime 1 winc 70 binc 70");
+        assert_eq!((cfg.refill(40), cfg.refill(41)), (100, 100));
+    }
+
+    #[test]
+    fn forty_moves_bring_the_bank_again() {
+        let cfg = ordinary_clock(0, 0, Some(40));
+        let clock = "wtime 900 btime 800 winc 0 binc 0 movestogo";
+        for (made, left) in [(0, 40), (1, 39), (39, 1), (40, 40), (79, 1)] {
+            assert_eq!(cfg.real_clock([900, 800], made), format!("{clock} {left}"));
+        }
+        let gains: Vec<u64> = [1, 39, 40, 41, 80].map(|made| cfg.refill(made)).into();
+        assert_eq!(gains, [0, 0, 4_000, 0, 4_000]);
     }
 
     fn near(a: f64, b: f64, by: f64) {
