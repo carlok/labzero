@@ -6,8 +6,9 @@ have, newest version first. None of them is a FIDE rating.
 
 ## On Lichess
 
-[LabZeroBot0](https://lichess.org/@/LabZeroBot0) plays rated 3+2 games, nearly all
-against other bots, on a small server with two cores.
+[LabZeroBot0](https://lichess.org/@/LabZeroBot0) plays rated 3+2 games on a small
+server with two cores. All its opponents so far were other bots (470 games up to
+31 December 2026).
 
 | Date | Blitz rating | Rated games | Engine |
 |------|-------------:|------------:|--------|

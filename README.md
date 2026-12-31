@@ -32,7 +32,7 @@ AI assistants can ask it too, for one move or a whole game (`labzero mcp`).
 
 ## Strength
 
-On Lichess the bot has a blitz rating of about 2700 (29 December 2026, nearly all games
+On Lichess the bot has a blitz rating of about 2700 (29 December 2026, all games
 against other bots, still rising). On the scale of the CCRL Blitz list we estimate about
 3550 for version 0.8.0, from 440 games of our own; CCRL has not tested LabZero.
 What these numbers mean, and how they were measured: [How strong is LabZero?](docs/strength.md)

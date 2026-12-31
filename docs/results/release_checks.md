@@ -107,7 +107,7 @@ pages where the server offers them.
   in 98%; new clearly better in 28 positions, old in 9. Serious mistakes 121 → 108. It
   is better or equal in every group of positions. This check uses one thread, so it
   shows only the gain from speed.
-- **On Lichess afterwards:** 97 rated games at 3+2 in the first 21 hours, nearly all against
+- **On Lichess afterwards:** 97 rated games at 3+2 in the first 21 hours, all against
   other bots: 4 wins, 73 draws, 20 losses, 41.8% against an average rating of 2860. That
   is a performance of 2802 ± 33. Rating 2639 → 2751. White 47.5%, Black 32.9%.
 
