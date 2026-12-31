@@ -103,7 +103,7 @@ Old version: 0.8.0. `labzero bench`: 1,336,054.
   before the new network, it was 95.5%.
 - **Ready for testers:** engine-ready 1.1.0 from PyPI, on macOS: nothing to fix, nothing to look at, 11
   checks fine.
-- **On Lichess afterwards:** not yet installed there.
+- **On Lichess afterwards:** the bot plays with it since 31 December, 21:54 UTC. Too early for a result.
 
 ### 29 December 2026: version 0.8.0
 
