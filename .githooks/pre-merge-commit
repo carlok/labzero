@@ -1,0 +1,3 @@
+#!/bin/sh
+# Green tests, no less coverage than before, nothing unused, nothing private.
+exec python3 "$(git rev-parse --show-toplevel)/scripts/check-commit.py" commit

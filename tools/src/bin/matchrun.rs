@@ -577,3 +577,73 @@ fn main() {
         t.plies / n.max(1)
     );
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tally(pairs: [usize; 5]) -> Tally {
+        Tally {
+            pairs,
+            wdl: [0; 3],
+            reasons: HashMap::new(),
+            plies: 0,
+        }
+    }
+
+    fn near(a: f64, b: f64, by: f64) {
+        assert!((a - b).abs() <= by, "{a} is not {b}");
+    }
+
+    #[test]
+    fn elo_of_known_scores() {
+        near(elo(0.5), 0.0, 1e-9);
+        near(elo(0.75), 190.85, 0.01);
+        near(elo(0.25), -190.85, 0.01);
+        near(elo(10.0 / 11.0), 400.0, 1e-6);
+        assert!(elo(0.0).is_finite() && elo(1.0).is_finite());
+    }
+
+    /// The match that decided the constants of 0.9.0, worked out by hand: mean
+    /// 2688 / 5000, variance 186.8 / 5000, so +26 Elo [+22, +30].
+    #[test]
+    fn mean_and_error_of_a_real_match() {
+        let (mean, err, var) = tally([58, 838, 2561, 1380, 163]).stats();
+        near(mean, 0.5376, 1e-4);
+        near(var, 0.03737, 1e-4);
+        near(err, 0.002734, 1e-5);
+        near(elo(mean), 26.2, 0.1);
+        near(elo(mean - 1.96 * err), 22.4, 0.1);
+        near(elo(mean + 1.96 * err), 30.0, 0.1);
+    }
+
+    /// Two games from one opening are not independent, so the pair counts, not the
+    /// single games, give the error: all pairs level means no doubt at all.
+    #[test]
+    fn pairs_not_games_set_the_error() {
+        let level = tally([0, 0, 500, 0, 0]).stats();
+        let split = tally([250, 0, 0, 0, 250]).stats();
+        near(level.0, 0.5, 1e-9);
+        near(split.0, 0.5, 1e-9);
+        assert!(level.1 < 0.001, "{}", level.1);
+        near(split.1, 0.5 / 500f64.sqrt(), 1e-4);
+    }
+
+    #[test]
+    fn no_games_and_one_sided_results_stay_finite() {
+        assert_eq!(tally([0; 5]).stats(), (0.5, 1.0, 1.0));
+        let (mean, err, _) = tally([0, 0, 0, 0, 20]).stats();
+        assert!(mean > 0.99 && err > 0.0 && err.is_finite());
+    }
+
+    #[test]
+    fn likelihood_ratio_points_to_the_right_side() {
+        let good = tally([58, 838, 2561, 1380, 163]);
+        let bad = tally([163, 1380, 2561, 838, 58]);
+        assert!(good.llr(0.0, 5.0) > 2.94);
+        assert!(bad.llr(0.0, 5.0) < -2.94);
+        // Halfway between the two hypotheses nothing is decided.
+        near(tally([1, 1, 100, 1, 1]).llr(-5.0, 5.0), 0.0, 1e-6);
+        assert_eq!(tally([0; 5]).llr(0.0, 5.0), 0.0);
+    }
+}

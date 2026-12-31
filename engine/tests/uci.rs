@@ -46,7 +46,15 @@ impl Gui {
 }
 
 impl Drop for Gui {
+    /// Asks the engine to leave, and makes it if it does not.
     fn drop(&mut self) {
+        let _ = writeln!(self.to, "quit");
+        for _ in 0..500 {
+            if matches!(self.engine.try_wait(), Ok(Some(_))) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
         let _ = self.engine.kill();
         let _ = self.engine.wait();
     }
@@ -103,4 +111,67 @@ fn info_counts_the_table_and_all_threads() {
     let last = lines.iter().rev().find(|l| l.contains(" pv ")).unwrap();
     assert!((1..=1000).contains(&number(last, "hashfull")), "{last}");
     assert!(number(last, "nodes") > 0);
+}
+
+#[test]
+fn says_who_it_is_and_what_can_be_set() {
+    let mut gui = Gui::start();
+    gui.send("uci");
+    let lines = gui.until("uciok", 5_000).expect("uciok");
+    let name = format!("id name labzero {}", env!("CARGO_PKG_VERSION"));
+    assert!(lines.contains(&name), "{lines:?}");
+    for option in ["Hash", "Threads", "Ponder", "BookFile", "MoveOverhead"] {
+        let start = format!("option name {option} type ");
+        assert!(lines.iter().any(|l| l.starts_with(&start)), "{option}");
+    }
+    gui.send("isready");
+    assert_eq!(gui.until("readyok", 5_000).unwrap(), ["readyok"]);
+}
+
+/// Commands that make no sense must not stop the engine.
+#[test]
+fn a_game_with_odd_commands_in_between() {
+    let mut gui = Gui::start();
+    for line in [
+        "",
+        "hello",
+        "setoption",
+        "setoption name Hash value many",
+        "setoption name Nothing value 3",
+        "setoption name BookFile value /no/such/book.bin",
+        "setoption name NnueFile value /no/such/net.lzc",
+        "setoption name MoveOverhead value 20",
+        "setoption name PlyCap value 200",
+        "setoption name Hash value 2",
+        "ucinewgame",
+        "position fen not a position",
+        "position startpos moves e2e4 e7e5 g1f3",
+        "go wtime 1000 btime 1000 winc 10 binc 10 movestogo 20",
+    ] {
+        gui.send(line);
+    }
+    let end = gui.until("bestmove", 5_000).expect("bestmove");
+    let best = end.last().unwrap().split(' ').nth(1).unwrap();
+    let (from, to) = best.split_at(2);
+    assert!(from.ends_with(['7', '8', '5']) && to.len() >= 2, "{best}");
+    // Checkmate: there is no move to play.
+    gui.send("position startpos moves f2f3 e7e5 g2g4 d8h4");
+    gui.send("go depth 3");
+    let end = gui.until("bestmove", 5_000).expect("bestmove");
+    assert_eq!(end.last().unwrap(), "bestmove 0000");
+}
+
+#[test]
+fn why_answers_in_words_and_as_json() {
+    let mut gui = Gui::start();
+    gui.send(&format!("position fen {MATE_IN_ONE}"));
+    gui.send("why nodes 2000 d1d8");
+    let words = gui.until("why end", 30_000).expect("why end");
+    assert!(words.len() > 1 && words.iter().all(|l| l.starts_with("why ")));
+    gui.send("why json nodes 2000");
+    let json = gui.until("why end", 30_000).expect("why end");
+    assert!(json[0].starts_with("why json {"), "{json:?}");
+    gui.send("why a7a5");
+    let error = gui.until("why end", 5_000).expect("why end");
+    assert_eq!(error, ["why error illegal move a7a5", "why end"]);
 }

@@ -15,7 +15,7 @@ use labzero::board::Board;
 use labzero::mov::MoveKind;
 use labzero::movegen::generate_legal_moves;
 use labzero::search::{SearchLimits, Searcher, Visited, MATE_BOUND};
-use labzero_tools::record;
+use labzero_tools::{record, NO_RESULT};
 
 /// A game stops once the score has been at least this large for eight plies.
 /// Single positions this good were won 98% of the time; stopping here leaves
@@ -23,7 +23,6 @@ use labzero_tools::record;
 const DECIDED: i32 = 700;
 /// Below this many nodes a score is not much better than the network's own.
 const TREE_NODES: u64 = 200;
-const NO_RESULT: u8 = 255;
 
 struct Game {
     records: Vec<[u8; 68]>,
@@ -199,4 +198,57 @@ fn game(s: &mut Searcher, mut board: Board, nodes: u64) -> Option<Game> {
             .collect(),
         result: white,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn play(fen: &str, nodes: u64) -> Option<Game> {
+        labzero::magic::init();
+        let mut s = Searcher::standalone(1);
+        game(&mut s, Board::from_fen(fen).unwrap(), nodes)
+    }
+
+    fn cp(rec: &[u8; 68]) -> i32 {
+        i16::from_le_bytes([rec[64], rec[65]]) as i32
+    }
+
+    #[test]
+    fn openings_are_random_but_repeatable() {
+        let opening = |seed: u64| random_opening(&mut (seed | 1)).map(|b| b.hash);
+        assert_eq!(opening(12345), opening(12345));
+        let different: HashSet<_> = (0..20).map(|n| opening(n * 1_000_003 + 7)).collect();
+        assert!(different.len() > 15);
+        let b = random_opening(&mut 99).unwrap();
+        assert!((8..=9).contains(&b.game_ply()));
+    }
+
+    #[test]
+    fn a_game_gives_positions_with_its_result() {
+        let start = "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 0 1";
+        let g = play(start, 1_500).unwrap();
+        assert!(g.records.len() > 10 && g.result <= 2);
+        for rec in &g.records {
+            // Seen by the side to move: White's result or the opposite of it.
+            assert!([g.result, 2 - g.result].contains(&(rec[67] as usize)));
+            assert!(cp(rec).abs() <= 3000);
+        }
+        assert!(!g.trees.is_empty(), "positions from inside the searches");
+        assert!(g.trees.iter().all(|t| t[67] == NO_RESULT));
+    }
+
+    #[test]
+    fn a_game_without_mating_material_is_a_draw() {
+        assert_eq!(
+            play("8/8/4k3/8/8/3KB3/8/8 w - - 0 1", 300).unwrap().result,
+            1
+        );
+    }
+
+    #[test]
+    fn hopeless_and_finished_positions_are_left_out() {
+        assert!(play("4k3/8/8/8/8/8/8/QQ2K3 w - - 0 1", 300).is_none());
+        assert!(play("7k/6Q1/6K1/8/8/8/8/8 b - - 0 1", 300).is_none());
+    }
 }

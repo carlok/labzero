@@ -548,10 +548,6 @@ class RuntimeState:
         with self._lock:
             return game_id in self._active
 
-    def begin_game(self, game_id: str, text: str) -> None:
-        with self._lock:
-            self._active[game_id] = text
-
     def number_game(self, game_id: str, number: str) -> None:
         with self._lock:
             self._numbers[game_id] = number

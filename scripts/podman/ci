@@ -21,14 +21,21 @@ run_step() {
   fi
 }
 
+cd "${REPO_ROOT}"
+run_step "secrets, links, unused code" \
+  python3 scripts/check-commit.py tree
+
 run_step "cargo fmt --check" \
   "${SCRIPT_DIR}/run" cargo fmt --all -- --check
 
 run_step "cargo clippy" \
-  "${SCRIPT_DIR}/run" cargo clippy --manifest-path engine/Cargo.toml -- -D warnings
+  "${SCRIPT_DIR}/run" cargo clippy --release --workspace --all-targets -- -D warnings
 
 run_step "cargo test" \
-  "${SCRIPT_DIR}/run" cargo test --manifest-path engine/Cargo.toml
+  "${SCRIPT_DIR}/run" cargo test --release --workspace
+
+run_step "tests of the bot and the scripts" \
+  "${SCRIPT_DIR}/run" python3 -m pytest -q --no-cov lichess_bot/tests scripts
 
 run_step "build engine" \
   "${SCRIPT_DIR}/build-engine"

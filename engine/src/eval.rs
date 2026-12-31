@@ -1,6 +1,5 @@
 use crate::board::Board;
 use crate::color::Color;
-use crate::mov::Move;
 use crate::piece::PieceKind;
 use crate::square::{
     bb, bit_count, knight_attack_bb, pawn_attack_bb, piece_index, pop_lsb, Square, FILES, RANKS,
@@ -533,20 +532,6 @@ fn king_safety(board: &Board) -> i32 {
         if enemy_rooks & file_bb != 0 {
             s -= sign * 10;
         }
-    }
-    s
-}
-
-pub fn score_move(mv: Move) -> i32 {
-    let mut s = 0;
-    if mv.kind == crate::mov::MoveKind::Capture
-        || mv.kind == crate::mov::MoveKind::EnPassant
-        || mv.promotion.is_some()
-    {
-        s += 1000;
-    }
-    if mv.promotion.is_some() {
-        s += 500;
     }
     s
 }

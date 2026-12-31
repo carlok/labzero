@@ -1,5 +1,4 @@
 use crate::board::Board;
-use crate::mov::Move;
 
 pub fn perft(board: &Board, depth: u32) -> u64 {
     if depth == 0 {
@@ -17,20 +16,6 @@ pub fn perft(board: &Board, depth: u32) -> u64 {
         b.unmake_move(undo);
     }
     nodes
-}
-
-pub fn divide(board: &Board, depth: u32) -> Vec<(Move, u64)> {
-    let moves = crate::movegen::generate_legal_moves(board);
-    moves
-        .into_iter()
-        .map(|mv| {
-            let mut b = board.clone();
-            let undo = b.make_move(mv);
-            let n = perft(&b, depth - 1);
-            b.unmake_move(undo);
-            (mv, n)
-        })
-        .collect()
 }
 
 #[cfg(test)]

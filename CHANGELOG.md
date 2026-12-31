@@ -14,6 +14,8 @@
 - **Measuring:** matches now start from 20,000 real positions (`tools/real_openings.epd`, picked by `scripts/make-openings.py` from the Stockfish evaluations Lichess publishes). The random openings used so far made new networks look better than they are.
 - **Tooling:** networks train almost three times faster. Self-play can start from real positions and also records positions from inside its searches.
 - **Lichess bot:** the Telegram messages show the number of the game out of the day's 100, the change of the rating and how the game ended.
+- **Checks:** every commit is tested before it is made, and the share of tested lines may not fall (`scripts/check-commit.py`). GitHub runs the tests of the tools, the bot and the page too.
+- **Removed:** functions nothing used, and 13 scripts from June for features the engine no longer has. The moves are the same as before.
 
 ## 0.8.0 — 2026-12-29
 

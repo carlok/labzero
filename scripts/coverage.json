@@ -1,0 +1,5 @@
+{
+  "page": {"lines": 241, "tested": 241},
+  "python": {"lines": 3687, "tested": 2412},
+  "rust": {"lines": 6428, "tested": 6135}
+}

@@ -81,8 +81,8 @@ plus a reserve for the game.
 
 ## Removed
 
-Removed from the engine, so these older scripts no longer apply:
-`LABZERO_NNUE*` and `LABZERO_ROOT_POLICY` environment variables and the
-`labzero selfplay` command (`host-sprint-*.sh`, `host-nnue-*.py`,
-`host-kill-sprint.sh`, parts of `host-nps-bench.sh`). `NnueFile` and
-`tools/src/bin/datagen.rs` replace them.
+Removed from the engine in December 2026: the `LABZERO_NNUE*` and `LABZERO_ROOT_POLICY`
+environment variables and the `labzero selfplay` command. `NnueFile` and
+`tools/src/bin/datagen.rs` replace them. The scripts that needed them are gone too
+(`host-sprint-*.sh`, `host-kill-sprint.sh`, `host-nnue-*`, `host-policy-*`, `host-oracle-train.py`);
+the last commit that has them is `9b7b4f1`. Parts of `host-nps-bench.sh` still name them.
