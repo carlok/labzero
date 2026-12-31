@@ -182,7 +182,9 @@ Same openings, one processor thread unless stated.
 | 1.5 s per game + 15 ms per move | 10,000 | 3001, 5775, 1224 | 58.9% | +62 [+58, +67] |
 | 10 s per game + 0.1 s per move | 1,000 | 224, 709, 67 | 57.8% | +55 [+45, +65] |
 | 4 s per 40 moves, two threads each | 2,000 | 464, 1332, 204 | 56.5% | +45 [+37, +54] |
+| The same, repeated | 2,000 | 503, 1315, 182 | 58.0% | +56 [+48, +64] |
 
-The last match is there for its clock and threads, not for the rating: CCRL's longer list plays with 40 moves in a fixed time.
-Three neighbouring games of it broke off at the same moment, one with a loss on time by 0.9.0 and two without an
-answer from 0.8.0. For two minutes around then the Mac ran on its battery. The match is being repeated.
+The last two matches are there for their clock and threads, not for the rating: CCRL's longer list plays with 40 moves in a fixed time.
+Three neighbouring games of the first one broke off at the same moment, one with a loss on time by 0.9.0 and two without an
+answer from 0.8.0. For two minutes around then the Mac ran on its battery, which is the probable cause. In the repeat, on
+mains power, no game broke off.
