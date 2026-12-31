@@ -44,9 +44,10 @@ labzero's own self-play at 4,000 nodes per move, labelled with its own scores an
 small part, the game results.
 
 Up to version 0.8.0, 2% of the positions were public ones with Stockfish evaluations.
-They are gone; a few of them, kept apart, only measure the error. An indirect trace is
-left: the scores come from earlier labzero networks, and those had learned partly from
-such evaluations. More self-play made up for them and more: see the
+They are gone; a few of them, kept apart, only measure the error. Two indirect traces are
+left. The scores come from earlier labzero networks, and those had learned partly from
+such evaluations. And about a quarter of the newest games start from real positions that
+were picked as level by Stockfish's evaluation. More self-play made up for them and more: see the
 [match results](../results/match_results_2026-12.md#towards-version-090-31-december).
 
 Two lessons. Width needs data: trained on analysis positions alone, a 512-wide
