@@ -91,6 +91,7 @@ pub fn king_attack_bb(sq: Square) -> Bitboard {
     crate::magic::king_attacks(sq)
 }
 
+#[cfg(test)]
 pub fn sliding_attacks(from: Square, occupied: Bitboard, directions: &[(i8, i8)]) -> Bitboard {
     let mut attacks = 0u64;
     for &(df, dr) in directions {
