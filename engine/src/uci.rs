@@ -17,7 +17,8 @@ use crate::smp::run_search;
 use crate::time::{Signals, TimeControl};
 use crate::tt::TranspositionTable;
 
-const DEFAULT_HASH_MB: usize = 64;
+/// What the CCRL testers find helpful as a default, together with one thread.
+const DEFAULT_HASH_MB: usize = 256;
 const MAX_HASH_MB: usize = 4096;
 const MAX_THREADS: usize = 64;
 pub const SEARCH_STACK: usize = 16 << 20;

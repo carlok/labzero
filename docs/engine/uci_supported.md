@@ -46,7 +46,7 @@ Answers AI assistants over the Model Context Protocol instead of UCI:
 
 | Option | Type | Default | Notes |
 |--------|------|---------|-------|
-| `Hash` | spin (MB) | 64 | Transposition table size (1–4096) |
+| `Hash` | spin (MB) | 256 | Transposition table size (1–4096) |
 | `Threads` | spin | 1 | Search threads (1–64) |
 | `Ponder` | check | false | Accepted for GUIs; pondering is driven by `go ponder` |
 | `OwnBook` | check | false | Enable opening book |

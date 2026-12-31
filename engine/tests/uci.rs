@@ -128,6 +128,23 @@ fn says_who_it_is_and_what_can_be_set() {
     assert_eq!(gui.until("readyok", 5_000).unwrap(), ["readyok"]);
 }
 
+/// The defaults the CCRL testers ask for: 256 MB of hash, one thread, no book, no pondering.
+#[test]
+fn testers_need_not_change_the_defaults() {
+    let mut gui = Gui::start();
+    gui.send("uci");
+    let lines = gui.until("uciok", 5_000).expect("uciok");
+    for option in [
+        "Hash type spin default 256 ",
+        "Threads type spin default 1 ",
+        "OwnBook type check default false",
+        "Ponder type check default false",
+    ] {
+        let start = format!("option name {option}");
+        assert!(lines.iter().any(|l| l.starts_with(&start)), "{option}");
+    }
+}
+
 /// Commands that make no sense must not stop the engine.
 #[test]
 fn a_game_with_odd_commands_in_between() {
