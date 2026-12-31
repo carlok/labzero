@@ -65,11 +65,17 @@ lower than for the version before. The result also goes into [why.md](../why.md)
 
 The Release workflow does this by itself with the Windows and Linux programs, and publishes
 nothing if one of them has something to fix. To try it before there is a tag, start the workflow
-by hand, which only builds and checks. On your own computer, with nothing else running:
+by hand, which only builds and checks.
+
+Before the tag, also run it on your own computer, with nothing else running. Always take the
+newest version from [PyPI](https://pypi.org/project/engine-ready/), not a copy of its source, and
+give it the program that will be released, under the name it will be released with:
 
 ```bash
 uvx engine-ready@latest NEW
 ```
+
+Record which version of engine-ready it was.
 
 **Pass:** nothing to fix (`FIX`) on any system. Read the `LOOK` lines too.
 
