@@ -26,6 +26,33 @@ cargo clippy --release --workspace --all-targets -- -D warnings
 cargo fmt --all -- --check
 ```
 
+## Checks before each commit
+
+Switch them on once in each clone:
+
+```bash
+git config core.hooksPath .githooks
+```
+
+[scripts/check-commit.py](../../scripts/check-commit.py) then looks at every commit as
+it will be stored, and refuses it if
+
+- a test fails, or `cargo fmt` or `cargo clippy` complains;
+- a smaller share of the lines is tested than before. The shares are in
+  [scripts/coverage.json](../../scripts/coverage.json), which rises with the commit;
+- a function, constant or import is used nowhere, or only by tests;
+- a file contains something like a token or a private key, is larger than 2 MB, or does
+  not parse (JSON, TOML, shell);
+- a document links to a file that does not exist.
+
+It also names the new lines that no test reaches. Only the parts a commit touches are
+tested: Rust, Python (in the container below) or the page. On an M-series Mac this takes
+about 35 seconds for the engine, 10 for the bot and one for documents. It needs
+`cargo install cargo-llvm-cov`, and Node.js for the page.
+
+Before a push, the same program searches the commits for tokens and for the words listed
+in `.git/private-words`, one per line. That file stays on your computer.
+
 ## In the container
 
 Needs [Podman](https://podman.io/). On macOS, start its virtual machine first
@@ -34,8 +61,8 @@ Needs [Podman](https://podman.io/). On macOS, start its virtual machine first
 | Command | Purpose |
 |---------|---------|
 | `./scripts/podman/build-image` | build the image, once |
-| `./scripts/podman/ci` | the checks that also run on GitHub: style, engine tests, move counts, a few games |
-| `./scripts/podman/run python3 -m pytest -q --no-cov lichess_bot/tests` | tests of the Lichess bot |
+| `./scripts/podman/ci` | the checks that also run on GitHub: style, all tests, move counts, a few games |
+| `./scripts/podman/run python3 -m pytest -q --no-cov lichess_bot/tests scripts` | tests of the Lichess bot and the scripts |
 | `./scripts/podman/verify-deep` | move counts to depth 6, 200 random games, comparison with two Rust libraries |
 | `./scripts/podman/gauntlet --smoke` | short tournament |
 | `./scripts/podman/gauntlet` | long tournament |
