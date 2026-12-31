@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { highest, joined, newer, record, step, upTo } from "../site/rating.js";
 
@@ -63,4 +64,9 @@ test("the chart ends at the number beside it from the moment that changes", () =
   assert.deepEqual(short(upTo(known, 2750, 3, same)).slice(2), [["e", 2750]], "a game that leaves the rating as it was");
   const done = upTo(known, 2753, 3, ended);
   assert.equal(upTo(done, 2753, 4, ended), done, "a game is not added twice");
+});
+test("the page says the same about the opponents before and after Lichess has answered", () => {
+  const said = (file) => readFileSync(new URL(`../site/${file}`, import.meta.url), "utf8").match(/rated 3\+2 games, ([^.]+)\./i)?.[1];
+  assert.equal(said("index.html"), "all against other bots");
+  assert.equal(said("site.js"), said("index.html"));
 });

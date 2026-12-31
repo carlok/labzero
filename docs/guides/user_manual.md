@@ -8,8 +8,8 @@ want a chance.
 ## On Lichess
 
 The bot is [LabZeroBot0](https://lichess.org/@/LabZeroBot0). It plays rated standard
-games at 3+2, one at a time, mostly against other bots. If it is busy, your challenge is
-declined: try again a few minutes later.
+games at 3+2, one at a time. So far it has only played other bots, but people can
+challenge it too. If it is busy, your challenge is declined: try again a few minutes later.
 
 ## On your computer
 

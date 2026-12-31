@@ -213,7 +213,7 @@ function setElo(n, ended) {
     if (counted) atLeast(drawn.games());
   });
 }
-const setGames = (n, when = "Today, after") => { $("rating-note").textContent = `${when} ${n.toLocaleString("en")} rated 3+2 games, nearly all against other bots.`; };
+const setGames = (n, when = "Today, after") => { $("rating-note").textContent = `${when} ${n.toLocaleString("en")} rated 3+2 games, all against other bots.`; };
 // The page knows of `n` games, so an answer from Lichess with fewer is an old one.
 const atLeast = (n) => { if (n > expected) setGames(expected = n); };
 
