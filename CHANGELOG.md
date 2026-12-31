@@ -5,6 +5,7 @@
 - **"Why that move?":** the new command `why` gives the reasons for a move. Each one is tested by experiment and comes with the probability that it is true; Stockfish checks how often they are (`docs/why.md`, `scripts/check-reasons.py`). It does not change how LabZero plays.
 - **For AI assistants:** `labzero mcp` lets an assistant explain moves and review whole games with LabZero's tested reasons (Model Context Protocol).
 - **Lichess bot:** the Telegram messages show the number of the game out of the day's 100, the change of the rating and how the game ended.
+- **Checks:** every commit is tested before it is made, and the share of tested lines may not fall (`scripts/check-commit.py`). GitHub runs the tests of the tools, the bot and the page too.
 - **Removed:** functions nothing used, and 13 scripts from June for features the engine no longer has. The moves are the same as before.
 
 ## 0.8.0 — 2026-12-29
