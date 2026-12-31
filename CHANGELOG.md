@@ -12,6 +12,7 @@
 - **UCI:** `go searchmoves`, `hashfull`, and node counts that include every thread. `labzero bench` searches a fixed set of positions; the node count is the same in every build.
 - **Measuring:** matches now start from 20,000 real positions (`tools/real_openings.epd`, picked by `scripts/make-openings.py` from the Stockfish evaluations Lichess publishes). The random openings used so far made new networks look better than they are.
 - **Tooling:** networks train almost three times faster. Self-play can start from real positions and also records positions from inside its searches.
+- **Lichess bot:** the Telegram messages show the number of the game out of the day's 100, the change of the rating and how the game ended.
 
 ## 0.8.0 — 2026-12-29
 

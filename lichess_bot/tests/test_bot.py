@@ -1,4 +1,5 @@
 import asyncio
+import io
 import json
 import threading
 from dataclasses import dataclass, replace
@@ -18,7 +19,7 @@ def make_config(tmp_path, **overrides):
         "challenge_control_file": str(tmp_path / "control.json"),
     }
     cfg.update(overrides)
-    return bot.BotConfig.from_dict(cfg, rated_override=False)
+    return bot.BotConfig.from_dict(cfg, rated_override=cfg.pop("rated", False))
 
 
 def test_config_defaults_and_validation(tmp_path):
@@ -131,48 +132,105 @@ def test_log_level_env_override(monkeypatch, tmp_path):
     assert bot.log_allows(cfg, "verbose")
 
 
-def test_notify_message_formatting(tmp_path):
-    cfg = make_config(tmp_path, notify_provider="telegram", pgn_directory=str(tmp_path / "pgn"))
-    game_full = {
-        "white": {"id": "labzerobot0", "name": "LabZeroBot0", "title": "BOT", "rating": 1500},
-        "black": {"id": "maia5", "name": "maia5", "title": "BOT", "rating": 1510},
+def notify_game(**black):
+    return {
+        "speed": "blitz",
+        "white": {"id": "labzerobot0", "name": "LabZeroBot0", "title": "BOT", "rating": 2737},
+        "black": {"id": "x", "name": "chess_set_manager", "title": "BOT", "rating": 2773} | black,
     }
 
-    start = bot.notify_message_start("abc123", cfg, chess.WHITE, game_full)
-    assert "▶️ START abc123" in start
-    assert "unrated 3+2" in start
-    assert "bot=white" in start
-    assert "White: BOT LabZeroBot0 · 1500" in start
-    assert "Black: BOT maia5 · 1510" in start
-    assert "https://lichess.org/abc123" in start
 
-    export_path = tmp_path / "pgn" / "20260628-120000_abc123_export.pgn"
-    export_path.parent.mkdir(parents=True)
-    export_path.write_text(
-        '[WhiteElo "1500"]\n[BlackElo "1510"]\n[WhiteRatingDiff "+7"]\n[BlackRatingDiff "-2"]\n1. e4 e5 *\n'
+def test_notify_message_start_shows_the_game_of_the_day(tmp_path):
+    cfg = make_config(tmp_path, notify_provider="telegram", rated=True)
+
+    assert bot.notify_message_start("abc123", cfg, chess.WHITE, notify_game(), "97/100") == (
+        "▶️ <b>Game 97/100</b>\n"
+        "⚪ White against <b>chess_set_manager</b> 2773\n"
+        "📊 LabZero 2737 · 36 less than the opponent\n"
+        '⏱️ Rated 3+2 · <a href="https://lichess.org/abc123">watch it live</a>'
     )
-    end = bot.notify_message_end(
-        "abc123",
-        cfg,
-        chess.WHITE,
-        "1-0",
-        game_full,
-        {"status": "mate"},
-        str(tmp_path / "pgn" / "game.pgn"),
+    as_black = bot.notify_message_start("abc123", cfg, chess.BLACK, notify_game())
+    assert as_black.startswith("▶️ <b>New game</b>\n⚫ Black against <b>LabZeroBot0</b> 2737\n")
+    assert "LabZero 2773 · 36 more than the opponent" in as_black
+    assert "2737 · the same as the opponent" in bot.notify_message_start("g", cfg, chess.WHITE, notify_game(rating=2737))
+
+
+def test_notify_message_escapes_names_and_shows_titles(tmp_path):
+    cfg = make_config(tmp_path)
+    text = bot.notify_message_start("g", cfg, chess.WHITE, notify_game(name="<A&B>", title="GM", rating=None))
+    assert "against <b>GM &lt;A&amp;B&gt;</b>\n📊 LabZero 2737\n" in text
+
+
+@pytest.mark.parametrize(
+    ("result", "headline", "diffs", "rating"),
+    [
+        ("1-0", "🟢 <b>WIN</b> · game 97/100", {"white": 7, "black": -2}, "📈 Rating 2737 → <b>2744</b> (+7)"),
+        ("0-1", "🔴 <b>LOSS</b> · game 97/100", {"white": -3, "black": 2}, "📉 Rating 2737 → <b>2734</b> (−3)"),
+        ("1/2-1/2", "🟡 <b>DRAW</b> · game 97/100", {"white": 0, "black": 0}, "📊 Rating <b>2737</b>, unchanged"),
+        ("1/2-1/2", "🟡 <b>DRAW</b> · game 97/100", {"white": None, "black": None}, "📊 Rating 2737 before the game"),
+        ("*", "⚪ <b>NO RESULT</b> · game 97/100", {}, "📊 Rating 2737 before the game"),
+    ],
+)
+def test_notify_message_end(result, headline, diffs, rating):
+    board = chess.Board()
+    for move in ("e2e4", "e7e5", "g1f3"):
+        board.push_uci(move)
+    text = bot.notify_message_end("abc123", chess.WHITE, result, notify_game(), {"status": "mate"}, board, diffs, "97/100")
+    assert text == (
+        f"{headline}\n"
+        "⚪ White against <b>chess_set_manager</b> 2773\n"
+        f"{rating}\n"
+        '🏁 Checkmate, 2 moves · <a href="https://lichess.org/abc123">see the game</a>'
     )
-    assert "✅ WIN abc123" in end
-    assert "status=mate" in end
-    assert "White: BOT LabZeroBot0 · 1500 (+7) → 1507" in end
-    assert "Black: BOT maia5 · 1510 (-2) → 1508" in end
-    assert "📄 game.pgn" in end
-    assert "/tmp/" not in end
-    assert str(tmp_path) not in end
 
 
-def test_format_elo_line():
-    assert bot.format_elo_line(1949, 7) == "1949 (+7) → 1956"
-    assert bot.format_elo_line(1949, -2) == "1949 (-2) → 1947"
-    assert bot.format_elo_line(1949, None) == "1949"
+def test_notify_message_end_without_the_players():
+    text = bot.notify_message_end("abc123", None, "*", None, {}, chess.Board(), {}, "")
+    assert text == '⚪ <b>NO RESULT</b>\n🏁 0 moves · <a href="https://lichess.org/abc123">see the game</a>'
+
+
+def test_ending_text_says_why_a_game_is_drawn():
+    again = chess.Board()
+    for move in ("g1f3", "g8f6", "f3g1", "f6g8") * 2:
+        again.push_uci(move)
+    assert bot.ending_text(again, "draw") == "Repetition"
+    assert bot.ending_text(chess.Board("8/8/4k3/8/8/3K4/8/8 w - - 0 70"), "draw") == "Not enough pieces left"
+    assert bot.ending_text(chess.Board("8/8/4k3/8/8/3KR3/8/8 w - - 100 90"), "draw") == "50-move rule"
+    assert bot.ending_text(chess.Board(), "draw") == "Draw agreed"
+    assert bot.ending_text(chess.Board(), "outoftime") == "Time ran out"
+    assert bot.ending_text(chess.Board(), "somethingNew") == "somethingNew"
+    assert bot.ending_text(chess.Board(), None) == ""
+
+
+def test_rating_change_is_asked_from_lichess_only_when_unknown(monkeypatch, tmp_path):
+    asked: list[str] = []
+
+    def export(token, game_id):
+        asked.append(game_id)
+        return '[WhiteRatingDiff "+1"]\n[BlackRatingDiff "-1"]\n\n1. e4 *\n'
+
+    monkeypatch.setattr(bot, "fetch_game_export_pgn", export)
+    cfg = make_config(tmp_path, notify_provider="telegram", rated=True, pgn_directory=str(tmp_path))
+    assert bot.rating_diffs_after_game("token", cfg, "new1", None) == {"white": 1, "black": -1}
+    (tmp_path / "1_old1_export.pgn").write_text('[WhiteRatingDiff "+7"]\n[BlackRatingDiff "-2"]\n\n1. e4 *\n')
+    assert bot.rating_diffs_after_game("token", cfg, "old1", None) == {"white": 7, "black": -2}
+    unknown = {"white": None, "black": None}
+    assert bot.rating_diffs_after_game("token", make_config(tmp_path, rated=True), "new2", None) == unknown
+    assert bot.rating_diffs_after_game("token", make_config(tmp_path, notify_provider="telegram", rated=False), "new3", None) == unknown
+    monkeypatch.setattr(bot, "fetch_game_export_pgn", lambda *args: None)
+    assert bot.rating_diffs_after_game("token", cfg, "new4", None) == unknown
+    assert asked == ["new1"]
+
+
+def test_game_number_of_the_day(tmp_path):
+    quota = bot.ChallengeQuota(str(tmp_path / "q.json"), daily_limit=100, margin=3)
+    assert quota.number() == ""
+    quota.record_game()
+    quota.record_game()
+    assert quota.number() == "2/100"
+    unlimited = bot.ChallengeQuota(str(tmp_path / "u.json"), daily_limit=0, margin=0)
+    unlimited.record_game()
+    assert unlimited.number() == "1"
 
 
 def test_notify_basename():
@@ -196,6 +254,37 @@ def test_notify_telegram_best_effort(monkeypatch, tmp_path):
     bot.notify(cfg, "hello")
 
     assert len(calls) == 1
+
+
+def test_a_formatted_message_is_sent_plain_if_telegram_refuses_it(monkeypatch, tmp_path):
+    cfg = make_config(tmp_path, notify_provider="telegram")
+    sent: list[dict[str, list[str]]] = []
+    codes = [400]
+
+    def urlopen(req, timeout=0):
+        sent.append(bot.urllib.parse.parse_qs(req.data.decode()))
+        if codes:
+            raise bot.urllib.error.HTTPError(req.full_url, codes.pop(), "refused", None, io.BytesIO(b""))
+        return io.BytesIO(b"{}")
+
+    monkeypatch.setenv("LABZERO_NOTIFY_TELEGRAM_TOKEN", "token")
+    monkeypatch.setenv("LABZERO_NOTIFY_TELEGRAM_CHAT_ID", "chat")
+    monkeypatch.setattr(bot.urllib.request, "urlopen", urlopen)
+    text = '<b>WIN</b> against <b>A&amp;B</b> · <a href="https://lichess.org/g">see the game</a>'
+
+    bot.notify(cfg, text, formatted=True)
+    assert [m.get("parse_mode") for m in sent] == [["HTML"], None]
+    assert sent[0]["text"] == [text]
+    assert sent[1]["text"] == ["WIN against A&B · see the game: https://lichess.org/g"]
+
+    sent.clear()
+    bot.notify(cfg, "1 < 2 & plain")  # messages without formatting are left alone
+    assert sent == [{"chat_id": ["chat"], "text": ["1 < 2 & plain"], "disable_web_page_preview": ["true"]}]
+
+    sent.clear()
+    codes.append(500)
+    bot.notify(cfg, text, formatted=True)  # Telegram is down: no second try
+    assert len(sent) == 1
 
 
 def test_telegram_document_request_shape(monkeypatch, tmp_path):
@@ -249,18 +338,18 @@ def test_notify_test_requires_telegram_provider(tmp_path):
 def test_notify_message_radar_after_game():
     rows = [
         {"username": "WeakBot", "rating": 1800},
-        {"username": "NearBot", "rating": 2010},
         {"username": "FarBot", "rating": 2300},
+        {"username": "Near<Bot", "rating": 2010},
     ]
 
-    text = bot.notify_message_radar_after_game(2000, rows)
-
-    assert "RADAR after game" in text
-    assert "own blitz: 2000" in text
-    assert "online bots: 3 filtered" in text
-    assert "percentile: 33.3th" in text
-    assert "above=2" in text
-    assert "nearest stronger: NearBot 2010, FarBot 2300" in text
+    assert bot.notify_message_radar_after_game(2000, rows) == (
+        "📡 <b>Stronger than 33% of the bots online</b>\n"
+        "📊 LabZero 2000 · 2 of 3 bots have more\n"
+        "🎯 Next to pass: Near&lt;Bot 2010, FarBot 2300\n"
+        "⚖️ Half of all bots have more than 2010"
+    )
+    assert "Next" not in bot.notify_message_radar_after_game(2400, rows)
+    assert "Stronger than 0% of" in bot.notify_message_radar_after_game(2000, [])
 
 
 def test_notify_radar_after_game_uses_telegram_when_enabled(monkeypatch, tmp_path):
@@ -281,13 +370,13 @@ def test_notify_radar_after_game_uses_telegram_when_enabled(monkeypatch, tmp_pat
             {"username": "TooNew", "perfs": {"blitz": {"rating": 2200, "games": 1, "prov": False}}},
         ],
     )
-    monkeypatch.setattr(bot, "notify", lambda cfg, text: notifications.append(text))
+    monkeypatch.setattr(bot, "notify", lambda cfg, text, formatted: notifications.append(text))
 
     bot.notify_radar_after_game("token", cfg)
 
     assert len(notifications) == 1
-    assert "online bots: 2 filtered" in notifications[0]
-    assert "nearest stronger: NearBot 2010" in notifications[0]
+    assert "Stronger than 50% of the bots online" in notifications[0]
+    assert "Next to pass: NearBot 2010" in notifications[0]
 
 
 def test_notify_radar_after_game_skips_when_notifications_disabled(monkeypatch, tmp_path):
@@ -1158,7 +1247,7 @@ def test_pondering_stops_when_the_game_ends(monkeypatch, tmp_path):
         "state": {"moves": "e2e4 e7e5", "status": "resign", "winner": "white"},
     }]))
     monkeypatch.setattr(bot, "maybe_chat", lambda *args: None)
-    monkeypatch.setattr(bot, "notify", lambda *args: None)
+    monkeypatch.setattr(bot, "notify", lambda *args, **kwargs: None)
     for ponder in (False, True):
         state = bot.RuntimeState()
         state.begin_game("g", "starting")
@@ -1286,7 +1375,7 @@ def test_play_game_sends_hello_at_game_start(monkeypatch, tmp_path):
     chats: list[tuple] = []
     notifications: list[str] = []
     monkeypatch.setattr(bot, "maybe_chat", lambda *args, **kwargs: chats.append(args))
-    monkeypatch.setattr(bot, "notify", lambda cfg, text: notifications.append(text))
+    monkeypatch.setattr(bot, "notify", lambda cfg, text, formatted: notifications.append(text))
     monkeypatch.setattr(bot, "choose_move", lambda *args, **kwargs: bot.MoveDecision(chess.Move.from_uci("e7e5"), score_cp=0))
     monkeypatch.setattr(bot, "bot_make_move", lambda *args, **kwargs: None)
     chats_before_first_move: list[int] = []
@@ -1304,7 +1393,11 @@ def test_play_game_sends_hello_at_game_start(monkeypatch, tmp_path):
 
     monkeypatch.setattr(bot, "bot_game_stream", stream)
 
-    bot.play_game("token", object(), "game1", "labzerobot0", cfg, state)
+    quota = bot.ChallengeQuota(str(tmp_path / "quota.json"), daily_limit=100, margin=0)
+    for _ in range(96):
+        quota.record_game()
+
+    bot.play_game("token", object(), "game1", "labzerobot0", cfg, state, quota)
 
     assert chats_before_first_move == [2]
     assert len(chats) == 4
@@ -1313,8 +1406,9 @@ def test_play_game_sends_hello_at_game_start(monkeypatch, tmp_path):
     assert chats[2][2:] == ("player", bot.format_chat(cfg.goodbye, me="labzerobot0", opponent="maia5"))
     assert chats[3][2:] == ("spectator", bot.format_chat(cfg.goodbye, me="labzerobot0", opponent="maia5"))
     assert len(notifications) == 2
-    assert "▶️ START game1" in notifications[0]
-    assert "🤝 DRAW game1" in notifications[1]
+    assert notifications[0].startswith("▶️ <b>Game 97/100</b>\n⚫ Black against <b>maia5</b> 1510\n")
+    assert notifications[1].startswith("🟡 <b>DRAW</b> · game 97/100\n⚫ Black against <b>maia5</b> 1510\n")
+    assert state.game_number("game1") == ""  # forgotten with the game
 
 
 @pytest.mark.parametrize(
@@ -1947,7 +2041,7 @@ def test_play_game_aborts_when_opponent_never_moves(monkeypatch, tmp_path, bot_i
     chats: list[str] = []
     monkeypatch.setattr(bot, "bot_abort", lambda token, game_id: aborted.set())
     monkeypatch.setattr(bot, "maybe_chat", lambda token, game_id, room, text: chats.append(text))
-    monkeypatch.setattr(bot, "notify", lambda *args: None)
+    monkeypatch.setattr(bot, "notify", lambda *args, **kwargs: None)
     monkeypatch.setattr(bot, "choose_move", lambda *args, **kwargs: bot.MoveDecision(chess.Move.from_uci("e2e4"), score_cp=0))
     monkeypatch.setattr(bot, "bot_make_move", lambda *args, **kwargs: None)
     me = {"id": "labzerobot0", "name": "LabZeroBot0", "title": "BOT", "rating": 1500}
