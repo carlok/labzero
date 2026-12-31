@@ -10,6 +10,7 @@
 - **Fixed:** the last `info` line always starts with the move that is played. When time ran out just after a better move was found, that move was played but not shown, and fastchess warned about it. The moves are the same as before.
 - **Search:** 14 constants that steer how deep the search looks were tuned over 100,000 games. The new values won a match of 10,000 games against the old ones, +26 Elo [+22, +30] at 1.5 s + 15 ms.
 - **Speed:** static evaluations are kept in the hash table, so the network runs less often; the same search takes about 3% less time.
+- **Evaluation:** a new network, trained on 184 million positions from LabZero's games against itself and no longer on Stockfish's evaluations. It won a match of 10,000 games against the old one, +23 Elo [+19, +27] at 1.5 s + 15 ms. A 768-wide network was no stronger, because it is about 20% slower.
 - **UCI:** `go searchmoves`, `hashfull`, and node counts that include every thread. `labzero bench` searches a fixed set of positions; the node count is the same in every build.
 - **Measuring:** matches now start from 20,000 real positions (`tools/real_openings.epd`, picked by `scripts/make-openings.py` from the Stockfish evaluations Lichess publishes). The random openings used so far made new networks look better than they are.
 - **Tooling:** networks train almost three times faster. Self-play can start from real positions and also records positions from inside its searches.

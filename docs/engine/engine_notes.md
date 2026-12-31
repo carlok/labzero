@@ -39,15 +39,15 @@ threads on the bot's server, same moves.
 768 piece-square inputs per side, mirrored by king file → 512 → 8 outputs chosen
 by piece count. The format also allows separate weights for four king zones; the
 network in use has one set for all, because zones have not won a match yet.
-Weights started from random numbers. Training data, about 110 million positions:
+Weights started from random numbers. Training data: 184 million positions, all from
+labzero's own self-play at 4,000 nodes per move, labelled with its own scores and, to a
+small part, the game results.
 
-1. 98% from labzero's own self-play at 4,000 nodes per move, labelled with its own
-   scores and the game results;
-2. 2% (2.2 million) public positions with Stockfish evaluations, the same set as the
-   earlier v3 network, quiet ones only.
-
-Self-play mattered most: see the
-[match results](../results/match_results_2026-12.md).
+Up to version 0.8.0, 2% of the positions were public ones with Stockfish evaluations.
+They are gone; a few of them, kept apart, only measure the error. An indirect trace is
+left: the scores come from earlier labzero networks, and those had learned partly from
+such evaluations. More self-play made up for them and more: see the
+[match results](../results/match_results_2026-12.md#towards-version-090-31-december).
 
 Two lessons. Width needs data: trained on analysis positions alone, a 512-wide
 network had lower error on held-out ones and still lost to a 256-wide one; with

@@ -18,10 +18,11 @@
 ## The network
 
 The weights in `engine/nets/default.lzc` are our own: training started from random
-numbers, with our own trainer. The training data are public positions with Stockfish's
-evaluations and, for the larger part, games the engine played against itself. So
-Stockfish served as a teacher for some of the data; none of its code or weights are in
-the engine. Details are in the [engine notes](engine_notes.md).
+numbers, with our own trainer. The training data are games the engine played against
+itself, labelled with its own scores. Up to version 0.8.0 a small part (2%) were public
+positions with Stockfish's evaluations, so Stockfish served as a teacher there, and the
+engine that scored the newer games had learned from them. None of Stockfish's code or
+weights are or were in the engine. Details are in the [engine notes](engine_notes.md).
 
 ## Verifier and tooling (`verifier/`, `tournaments/`)
 

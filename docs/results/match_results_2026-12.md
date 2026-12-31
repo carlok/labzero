@@ -1,4 +1,4 @@
-# Match results (28 and 29 December 2026)
+# Match results (28 to 31 December 2026)
 
 All matches: `matchrun`, 2,356 random 8-ply openings that Stockfish scores
 within ±0.70, each played twice with colours swapped, Apple M3 Pro, one thread.
@@ -156,3 +156,17 @@ Stockfish 10's benchmark makes equal to 2 min + 1 s on CCRL's i7-4770K; hash 128
 The opponents were compiled for this computer (`target-cpu=native`). Carp's authors
 recommend a profile-guided build; here it is no faster (within 2%). What follows from
 these matches: [strength](../strength.md).
+
+## Towards version 0.9.0 (31 December)
+
+From 20,000 real positions (`tools/real_openings.epd`), 1.5 s + 15 ms.
+
+| Match | Games | Wins, draws, losses | Score | Elo |
+|-------|------:|---------------------|------:|-----|
+| 14 search constants tuned together (SPSA, 100,000 games) | 10,000 | 2091, 6570, 1339 | 53.8% | +26 [+22, +30] |
+| New 512-wide network vs that of 0.8.0 | 10,000 | 2242, 6177, 1581 | 53.3% | +23 [+19, +27] |
+| New 768-wide network vs new 512-wide one | 10,000 | 1862, 6290, 1848 | 50.1% | 0 [−3, +4] |
+
+Both networks learned from the same 184 million self-play positions, none of them with
+Stockfish's evaluations. The wider one makes slightly smaller errors (3.68% instead of
+3.72% on held-out self-play), but searches about 20% fewer positions per second.
