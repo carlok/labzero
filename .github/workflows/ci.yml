@@ -15,6 +15,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Test the page's code
+        run: node --test tools/*.test.mjs
+
       - name: Install Podman
         run: |
           sudo apt-get update

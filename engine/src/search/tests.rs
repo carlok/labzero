@@ -69,7 +69,7 @@ fn converts_basic_mates_against_itself() {
         let mut board = Board::from_fen(fen).unwrap();
         let mut s = Searcher::standalone(16);
         for _ in 0..90 {
-            if board.game_over() {
+            if board.is_checkmate() || board.is_stalemate() || board.is_draw() {
                 break;
             }
             s.tt.new_search();

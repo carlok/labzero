@@ -191,6 +191,7 @@ impl Board {
         self.halfmove >= 100 || self.is_repetition() || self.insufficient_material()
     }
 
+    #[cfg(test)]
     pub fn is_checkmate(&self) -> bool {
         if !self.in_check(self.stm) {
             return false;
@@ -198,12 +199,9 @@ impl Board {
         crate::movegen::generate_legal_moves(self).is_empty()
     }
 
+    #[cfg(test)]
     pub fn is_stalemate(&self) -> bool {
         !self.in_check(self.stm) && crate::movegen::generate_legal_moves(self).is_empty()
-    }
-
-    pub fn game_over(&self) -> bool {
-        self.is_checkmate() || self.is_stalemate() || self.is_draw()
     }
 
     pub fn compute_hash(&self) -> u64 {
