@@ -74,40 +74,40 @@ given "for example" are LabZero's own main line, not a tested claim.
 
 ## How often is it wrong?
 
-**About 1 in 24. In the exam 95.8% of the reasons were true.** It used 1,000 positions that
+**About 1 in 25. In the exam 96.0% of the reasons were true.** It used 1,000 positions that
 played no part in building this: 500 from public Lichess evaluations, 500 from the bot's own
-games. In 200 of them LabZero had to explain a random move instead of its own. It gave 1,397
-reasons and expected 95.8% of them to be true. Measured with version 0.9.0 on 31 December 2026.
+games. In 200 of them LabZero had to explain a random move instead of its own. It gave 1,391
+reasons and expected 95.7% of them to be true. Measured with version 0.9.1 on 1 January 2027.
 
 | Reason | Given | True | LabZero expected |
 |---|---:|---:|---:|
-| It threatens … | 230 | 97.8% | 96.4% |
-| If they take it, then … | 76 | 97.4% | 96.3% |
-| It meets the threat of … | 223 | 94.6% | 95.6% |
-| Not …, because of … | 505 | 96.0% | 96.1% |
-| No other move comes close | 69 | 95.7% | 94.7% |
-| It relies on … | 121 | 94.2% | 93.1% |
-| … was better | 85 | 94.1% | 96.1% |
-| It allows … | 83 | 95.2% | 96.2% |
-| It mates | 5 | 100% | 100% |
-| **All** | **1,397** | **95.8%** (94.7% to 96.8%) | **95.8%** |
+| It threatens … | 227 | 96.9% | 96.2% |
+| If they take it, then … | 72 | 95.8% | 96.1% |
+| It meets the threat of … | 218 | 95.4% | 95.7% |
+| Not …, because of … | 501 | 96.8% | 96.1% |
+| No other move comes close | 73 | 91.8% | 94.4% |
+| It relies on … | 124 | 95.2% | 92.8% |
+| … was better | 86 | 95.3% | 96.4% |
+| It allows … | 86 | 95.3% | 96.1% |
+| It mates | 4 | 100% | 100% |
+| **All** | **1,391** | **96.0%** (94.8% to 96.9%) | **95.7%** |
 
 The range allows for chance and for reasons that share a position. The smaller rows are
-less certain: with 69 reasons, 95.7% could also be 88% or 98%.
+less certain: with 73 reasons, 91.8% could also be 83% or 96%.
 
 **It knows when it is unsure:**
 
 | LabZero says it is … sure | Given | True |
 |---|---:|---:|
-| 80% to 90% | 181 | 84.0% |
-| 90% to 95% | 171 | 91.2% |
-| 95% to 98% | 372 | 98.4% |
-| 98% or more | 673 | 98.8% |
+| 80% to 90% | 201 | 83.1% |
+| 90% to 95% | 154 | 92.9% |
+| 95% to 98% | 371 | 98.7% |
+| 98% or more | 665 | 99.1% |
 
-**Sometimes there is no reason.** In 271 of the 1,000 positions none passed. In 227 of them
-LabZero says instead that another move would do as well, and in 98.7% of those Stockfish
+**Sometimes there is no reason.** In 276 of the 1,000 positions none passed. In 228 of them
+LabZero says instead that another move would do as well, and in 96.9% of those Stockfish
 finds less than 5 points between the two moves. These answers are not counted as reasons
-above. In the other 44 positions it says nothing.
+above. In the other 48 positions it says nothing.
 
 **The tests make the difference.** On 160 practice positions, reasons given without any test
 were true 37% of the time, and with a single test 79%.
@@ -225,8 +225,12 @@ This is meant to run for months, not to be finished today.
 2. **More kinds of reasons:** sacrifices (what we get for the material), plans over several
    moves, pawn structure, king safety. Each one is added only with its experiment and its
    measured error rate.
-3. **Better choice:** which of the true reasons would a player want to hear first?
-4. **The bot's games:** a public collection of explained positions from its Lichess games,
+3. **Proofs:** when LabZero says that a move mates, it should show the whole proof: its answer
+   to every defence, for a small separate program to check with nothing but the rules of chess.
+   Later also for winning material within a few moves. Each statement will say what it is:
+   proven, measured (anyone can repeat the search), or estimated.
+4. **Better choice:** which of the true reasons would a player want to hear first?
+5. **The bot's games:** a public collection of explained positions from its Lichess games,
    with Stockfish's verdict on every reason, so others can test their own explainers on it.
-5. **Assistants:** how many untested reasons does a language model still add when it can
+6. **Assistants:** how many untested reasons does a language model still add when it can
    ask LabZero, and how many of those are true?

@@ -4,7 +4,7 @@
 
 const BOT = "labzerobot0";
 // First game with it, name. Add a line for every new version the bot plays with.
-const VERSIONS = [["2026-12-28T00:00Z", "rebuilt engine"], ["2026-12-29T12:49Z", "0.8.0"], ["2026-12-31T21:54Z", "0.9.0"]];
+const VERSIONS = [["2026-12-28T00:00Z", "rebuilt engine"], ["2026-12-29T12:49Z", "0.8.0"], ["2026-12-31T21:54Z", "0.9.0"], ["2027-01-01T08:11Z", "0.9.1"]];
 const LAST = 100;
 
 // A game as stored: id, start in seconds, rating after it, points, colour, opponent, their rating.

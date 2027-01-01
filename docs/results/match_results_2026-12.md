@@ -1,5 +1,7 @@
 # Match results (28 to 31 December 2026)
 
+Newer ones: [January 2027](match_results_2027-01.md).
+
 All matches: `matchrun`, 2,356 random 8-ply openings that Stockfish scores
 within ±0.70, each played twice with colours swapped, Apple M3 Pro, one thread.
 Ranges are 95% intervals from pair results. "Nodes" = fixed nodes per move, which

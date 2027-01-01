@@ -26,7 +26,7 @@ tested in matches before they are kept, and the ideas that failed are
 LabZero gives the reasons for its moves, and only those it has tested: it lets the opponent
 pass to see what a move threatens, or takes a piece off the board to see whether the move
 still works. There is no language model in it. Each reason comes with the probability that
-it is true, and Stockfish checks how often they are: 95.8% of 1,397 reasons on 1,000 new positions.
+it is true, and Stockfish checks how often they are: 96.0% of 1,391 reasons on 1,000 new positions.
 AI assistants can ask it too, for one move or a whole game (`labzero mcp`).
 ["Why that move?"](docs/why.md)
 

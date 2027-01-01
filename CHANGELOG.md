@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.1 — 2027-01-01
+
+Against 0.9.0: +18 Elo [+14, +22] in 10,000 games at 1.5 s + 15 ms, +21 [+11, +31] in 1,000 games at 10 s + 0.1 s.
+
+- **Evaluation:** the same network, trained longer: 40 passes over its 184 million positions instead of 10. Nothing else about how LabZero plays has changed.
+
 ## 0.9.0 — 2026-12-31
 
 Against 0.8.0: +62 Elo [+58, +67] in 10,000 games at 1.5 s + 15 ms, +55 [+45, +65] in 1,000 games at 10 s + 0.1 s.
