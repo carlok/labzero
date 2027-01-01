@@ -14,7 +14,8 @@
 **Working on it**
 - [Building and testing](guides/building_and_testing.md)
 - [Release checks](results/release_checks.md): what every new version has to pass, with results
-- [Match results](results/match_results_2026-12.md): every change tried, kept or not
+- Match results: every change tried, kept or not ([January 2027](results/match_results_2027-01.md),
+  [December 2026](results/match_results_2026-12.md))
 - [Changelog](../CHANGELOG.md)
 
 **The Lichess bot**

@@ -6,8 +6,8 @@ have, newest version first. None of them is a FIDE rating.
 
 ## On Lichess
 
-[LabZeroBot0](https://lichess.org/@/LabZeroBot0) plays rated 3+2 games on a small
-server with two cores. All its opponents so far were other bots (470 games up to
+[LabZeroBot0](https://lichess.org/@/LabZeroBot0) plays rated 3+2 games, until the end of
+2026 on a small server with two cores and since then on a Mac. All its opponents so far were other bots (470 games up to
 31 December 2026).
 
 | Date | Blitz rating | Rated games | Engine |
@@ -69,13 +69,15 @@ opponents.
 | → second thread keeps what it learned (two threads) | 1,500 | +11 Elo [+1, +22] |
 | → large memory pages (Linux) | 1,200 | +12 Elo [−0, +25] |
 | 0.8.0 → 0.9.0 (new network, tuned search, faster) | 10,000 | +62 Elo [+58, +67] |
+| 0.9.0 → 0.9.1 (the same network, trained longer) | 10,000 | +18 Elo [+14, +22] |
 
 ## How to read the figures
 
 - Numbers in brackets are 95% ranges: the true value is very likely inside.
 - 100 Elo more means a score of 64%, 200 Elo more 76%.
 - All matches, with their conditions and the ideas that failed, are in the
-  [match results](results/match_results_2026-12.md); the checks before every new version
+  match results ([January 2027](results/match_results_2027-01.md),
+  [December 2026](results/match_results_2026-12.md)); the checks before every new version
   are in the [release checks](results/release_checks.md).
 - Figures from June 2026, in the [archive](archive/2026-06/README.md), belong to a
   different engine and were partly measured with a faulty clock.

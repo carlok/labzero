@@ -83,6 +83,38 @@ The option makes it try a network from a file too. Record which version of engin
 
 Newest first.
 
+### 1 January 2027: version 0.9.1
+
+Old version: 0.9.0. `labzero bench`: 1,297,532. Only the network is new.
+
+- **Laboratory:** +18 Elo [+14, +22], 52.6% of 10,000 games (2078 wins, 6363 draws, 1559
+  losses) from real openings. Passed. +21 [+11, +31] in 1,000 longer games
+  ([details](match_results_2027-01.md)).
+- **40 moves in a fixed time, two threads:** +15 Elo [+5, +26] in 1,000 games. Passed. One
+  game was lost on time, by 0.9.0.
+- **Real games:** 11,102 positions from 177 games (30 December to 1 January). Passed, without
+  a clear gain. Points given away per 100 moves: 0.66 → 0.62, change +0.04 [−0.02, +0.11].
+  Same move in 70%; new clearly better in 328 positions, old in 301.
+
+  | Positions | Number | Old: points lost per 100 moves | New | Serious mistakes, old | New |
+  |-----------|-------:|----:|----:|----:|----:|
+  | All positions | 11,102 | 0.66 | 0.62 | 211 | 192 |
+  | 24 or more pieces | 1,720 | 1.23 | 1.23 | 61 | 59 |
+  | 16 to 23 pieces | 3,062 | 0.81 | 0.76 | 77 | 65 |
+  | Fewer than 16 pieces | 6,320 | 0.43 | 0.38 | 73 | 68 |
+  | With White | 5,976 | 0.41 | 0.44 | 64 | 73 |
+  | With Black | 5,126 | 0.95 | 0.83 | 147 | 119 |
+  | In lost games | 3,048 | 0.90 | 0.93 | 88 | 81 |
+
+  The gain is with Black; with White it is slightly worse, which may be chance. Of the 36
+  costly moves in lost games, the new version avoids 18, the old one 17: the new network does
+  not cure those losses.
+- **Reasons:** 96.0% of 1,391 true [94.8%, 96.9%]; it expected 95.7%. Passed.
+- **Ready for testers:** engine-ready 1.1.0 from PyPI, on macOS: nothing to fix, nothing to
+  look at, 11 checks fine.
+- **On Lichess afterwards:** the bot has tried this network since 1 January, now on a Mac with
+  more threads than the server had. Too early for a result.
+
 ### 31 December 2026: version 0.9.0
 
 Old version: 0.8.0. `labzero bench`: 1,336,054.
@@ -103,7 +135,9 @@ Old version: 0.8.0. `labzero bench`: 1,336,054.
   before the new network, it was 95.5%.
 - **Ready for testers:** engine-ready 1.1.0 from PyPI, on macOS: nothing to fix, nothing to look at, 11
   checks fine.
-- **On Lichess afterwards:** the bot plays with it since 31 December, 21:54 UTC. Too early for a result.
+- **On Lichess afterwards:** 69 rated games at 3+2 on the server, all against other bots: 1 win,
+  53 draws, 15 losses, 39.9%. That is a performance of 2785 ± 37, level with 0.8.0's 2802 ± 33,
+  so the gain in the laboratory does not show here.
 
 ### 29 December 2026: version 0.8.0
 

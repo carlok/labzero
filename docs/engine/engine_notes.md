@@ -1,6 +1,7 @@
 # Engine rebuild (December 2026)
 
-Match results are in [match_results_2026-12.md](../results/match_results_2026-12.md).
+Match results are in [match_results_2026-12.md](../results/match_results_2026-12.md) and
+[match_results_2027-01.md](../results/match_results_2027-01.md).
 
 ## What was wrong before
 
@@ -41,7 +42,10 @@ by piece count. The format also allows separate weights for four king zones; the
 network in use has one set for all, because zones have not won a match yet.
 Weights started from random numbers. Training data: 184 million positions, all from
 labzero's own self-play at 4,000 nodes per move, labelled with its own scores and, to a
-small part, the game results.
+small part, the game results. Since version 0.9.1 training goes over them 40 times; 0.9.0
+stopped after 10, which was too early: the error on held-out self-play fell from 3.72% to
+3.68%, and the network gained about 20 Elo at no cost in speed
+([matches](../results/match_results_2027-01.md)).
 
 Up to version 0.8.0, 2% of the positions were public ones with Stockfish evaluations.
 They are gone; a few of them, kept apart, only measure the error. Two indirect traces are
