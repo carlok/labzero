@@ -46,7 +46,8 @@ impl Network {
     pub fn from_bytes(buf: &[u8]) -> Result<Self, String> {
         let header = buf.get(..16).ok_or("nnue: file too short")?;
         let word = |i: usize| u32::from_le_bytes(header[i..i + 4].try_into().unwrap()) as usize;
-        if &header[..4] != b"LZC2" || word(4) != HIDDEN || word(8) != BUCKETS {
+        let width = word(4);
+        if &header[..4] != b"LZC2" || !(1..=HIDDEN).contains(&width) || word(8) != BUCKETS {
             return Err("nnue: not an LZC2 network of the expected size".into());
         }
         let zones = word(12);
@@ -56,13 +57,14 @@ impl Network {
         }
         let inputs = 768 * zones;
         let rows = inputs + 1 + 2 * BUCKETS;
-        if body.len() != rows * HIDDEN * 2 + BUCKETS * 4 {
+        if body.len() != rows * width * 2 + BUCKETS * 4 {
             return Err("nnue: wrong file length".into());
         }
         let row = |i: usize| {
             let mut r = Row([0; HIDDEN]);
-            let at = i * HIDDEN * 2;
-            for (v, c) in r.0.iter_mut().zip(body[at..].as_chunks().0) {
+            // The neurons a narrower network lacks stay zero and add nothing.
+            let weights = &body[i * width * 2..][..width * 2];
+            for (v, c) in r.0.iter_mut().zip(weights.as_chunks().0) {
                 *v = i16::from_le_bytes(*c);
             }
             r
@@ -70,7 +72,7 @@ impl Network {
         let mut output_bias = [0; BUCKETS];
         for (v, c) in output_bias
             .iter_mut()
-            .zip(body[rows * HIDDEN * 2..].as_chunks().0)
+            .zip(body[rows * width * 2..].as_chunks().0)
         {
             *v = i32::from_le_bytes(*c);
         }
@@ -484,6 +486,48 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_narrower_network_evaluates_like_itself_filled_up_with_zeros() {
+        let file = |width: usize| {
+            let mut file = b"LZC2".to_vec();
+            for word in [width, BUCKETS, 1] {
+                file.extend((word as u32).to_le_bytes());
+            }
+            for row in 0..768 + 1 + 2 * BUCKETS {
+                for i in 0..width {
+                    let weight = if i < 24 {
+                        (row * 37 + i * 61) % 181
+                    } else {
+                        90
+                    };
+                    file.extend((weight as i16 - 90).to_le_bytes());
+                }
+            }
+            for bucket in 0..BUCKETS as i32 {
+                file.extend((bucket * 1000 - 3000).to_le_bytes());
+            }
+            Network::from_bytes(&file)
+        };
+        let (narrow, full) = (file(24).unwrap(), file(HIDDEN).unwrap());
+        let mut seen = std::collections::HashSet::new();
+        for fen in [
+            crate::fen::STARTPOS_FEN,
+            "8/1P3k2/8/2pP4/8/5K2/1p6/8 w - c6 0 1",
+            "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R b KQkq - 0 1",
+        ] {
+            let board = Board::from_fen(fen).unwrap();
+            let [a, b] = [&narrow, &full].map(|net| {
+                let mut stack = AccStack::new(0);
+                stack.reset(&board);
+                stack.evaluate(net, &board)
+            });
+            assert_eq!(a, b, "{fen}");
+            seen.insert(a);
+        }
+        assert!(seen.len() > 1);
+        assert!(file(HIDDEN + 1).is_err() && file(0).is_err());
     }
 
     #[test]

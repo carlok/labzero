@@ -74,12 +74,12 @@ plus a reserve for the game.
 | Tool | Use |
 |------|-----|
 | `tools/src/bin/matchrun.rs` | matches on a clock or at fixed nodes, paired statistics, SPRT, SPSA |
-| `tools/src/bin/datagen.rs` | self-play training data, from random openings and real positions |
+| `tools/src/bin/datagen.rs` | self-play, from random openings and real positions; stores whole games (`tools/src/games.rs`, 7 to 8 bytes per training position) |
+| `tools/src/bin/feed.rs` | replays stored games in mixed order for the trainer |
 | `scripts/make-openings.py` | picks starting positions from public evaluated positions |
-| `tools/src/bin/prep.rs` | convert evaluated positions |
 | `tools/src/bin/bookgen.rs` | opening book from our own searches |
 | `engine/src/polyglot.rs` | reads Polyglot books: set `BookFile` to a `.bin` file and `OwnBook` to true |
-| `scripts/nnue-train.py` | network trainer (`.venv-host-test`) |
+| `scripts/nnue-train.py` | network trainer (`.venv-host-test`): takes only games LabZero played against itself, can be stopped and goes on later. Its tests need PyTorch and run by hand: see `scripts/test_nnue_train.py` |
 
 ## Removed
 

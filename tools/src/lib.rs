@@ -1,12 +1,12 @@
 //! Shared helpers for the training-data tools.
 
+pub mod games;
+
 use labzero::board::Board;
 use labzero::color::Color;
 use labzero::square::pop_lsb;
 
 pub const RECORD: usize = 68;
-/// Result byte of positions that do not come from a finished game.
-pub const NO_RESULT: u8 = 255;
 
 /// One training record: 32 little-endian u16 features as seen by the side to
 /// move (relative colour * 384 + kind * 64 + square, unused slots 768), then

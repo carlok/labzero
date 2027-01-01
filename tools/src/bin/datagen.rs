@@ -1,66 +1,52 @@
-//! Self-play training data: random openings, then fixed-node games.
-//! Usage: datagen <out-prefix> <threads> <minutes> <nodes> <seed> [network|-] [starts.epd]
+//! Self-play training data: random openings, then fixed-node games, stored whole.
+//! Usage: datagen <out.games> <threads> <minutes> <nodes> <seed> <network> <generation> [starts.epd]
 //!
-//! With a file of starting positions, a quarter of the games begin from them, in
-//! order, and go to `.real` files. The `.tree` files get positions from inside the
-//! searches that took at least `TREE_NODES` nodes, without a game result.
+//! The file (see `games.rs`) is called `<out.games>.part` until the last game is over.
+//! With a file of starting positions, a quarter of the games begin from them, in order.
+//! Generation 0 is played by a network of random numbers.
 
-use std::collections::{BTreeMap, HashSet};
 use std::fs::File;
-use std::io::{BufWriter, Write};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use labzero::board::Board;
-use labzero::mov::MoveKind;
 use labzero::movegen::generate_legal_moves;
-use labzero::search::{SearchLimits, Searcher, Visited, MATE_BOUND};
-use labzero_tools::{record, NO_RESULT};
+use labzero::search::{SearchLimits, Searcher};
+use labzero_tools::games::{fingerprint, Game, GameWriter};
 
 /// A game stops once the score has been at least this large for eight plies.
 /// Single positions this good were won 98% of the time; stopping here leaves
 /// more of the data for positions that are still being fought over.
 const DECIDED: i32 = 700;
-/// Below this many nodes a score is not much better than the network's own.
-const TREE_NODES: u64 = 200;
-
-struct Game {
-    records: Vec<[u8; 68]>,
-    trees: Vec<[u8; 68]>,
-    /// 0 for Black, 1 for a draw, 2 for White.
-    result: usize,
-}
+/// The scores of younger networks mean too little to end a game.
+const FIRST_TRUSTED: u16 = 2;
 
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
     let n = |i: usize| a[i].parse::<u64>().unwrap();
-    let (threads, nodes, seed) = (n(1), n(3), n(4));
+    let (threads, nodes, seed, generation) = (n(1), n(3), n(4), n(6) as u16);
     let end = Instant::now() + Duration::from_secs(n(2) * 60);
     labzero::magic::init();
     let starts = a
-        .get(6)
+        .get(7)
         .map(|p| std::fs::read_to_string(p).expect("starting positions"));
     let starts: Vec<&str> = starts.iter().flat_map(|s| s.lines()).collect();
     let next_start = AtomicUsize::new(0);
-    if let Some(path) = a.get(5).filter(|p| *p != "-") {
-        labzero::nnue::load_from_file(path).expect("network");
-    }
-    let (games, positions) = (AtomicU64::new(0), AtomicU64::new(0));
-    let (real, trees) = (AtomicU64::new(0), AtomicU64::new(0));
+    let network = fingerprint(&std::fs::read(&a[5]).expect("network"));
+    labzero::nnue::load_from_file(&a[5]).expect("network");
+    let part = format!("{}.part", a[0]);
+    let out = GameWriter::new(File::create(&part).expect("output"), generation, network);
+    let out = Mutex::new(out.expect("write"));
+    let [games, positions, real] = [(); 3].map(|()| AtomicU64::new(0));
     let results: [AtomicU64; 3] = Default::default();
     std::thread::scope(|scope| {
         for t in 0..threads {
-            let (a, games, positions, results) = (&a, &games, &positions, &results);
-            let (starts, next_start, real, trees) = (&starts, &next_start, &real, &trees);
+            let (out, games, positions, results) = (&out, &games, &positions, &results);
+            let (starts, next_start, real) = (&starts, &next_start, &real);
             std::thread::Builder::new()
                 .stack_size(16 << 20)
                 .spawn_scoped(scope, move || {
-                    let file = |kind: &str| {
-                        let path = format!("{}.{t}.{kind}", a[0]);
-                        BufWriter::new(File::create(path).expect("output"))
-                    };
-                    let (mut out, mut real_out, mut tree_out) =
-                        (file("bin"), file("real"), file("tree"));
                     let mut s = Searcher::standalone(8);
                     let mut rng = (seed * 1000 + t + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
                     while Instant::now() < end {
@@ -71,25 +57,27 @@ fn main() {
                         } else {
                             random_opening(&mut rng)
                         };
-                        let Some(g) = start.and_then(|b| game(&mut s, b, nodes)) else {
+                        let trusted = generation >= FIRST_TRUSTED;
+                        let Some(mut g) = start.and_then(|b| game(&mut s, b, nodes, trusted))
+                        else {
                             continue;
                         };
-                        let out = if from_real { &mut real_out } else { &mut out };
-                        out.write_all(g.records.as_flattened()).expect("write");
-                        tree_out.write_all(g.trees.as_flattened()).expect("write");
-                        positions.fetch_add(g.records.len() as u64, Relaxed);
-                        trees.fetch_add(g.trees.len() as u64, Relaxed);
+                        g.from_real = from_real;
+                        let n = out.lock().unwrap().add(&g).expect("write");
+                        positions.fetch_add(n as u64, Relaxed);
                         games.fetch_add(1, Relaxed);
                         real.fetch_add(from_real as u64, Relaxed);
-                        results[g.result].fetch_add(1, Relaxed);
+                        results[usize::from(g.result)].fetch_add(1, Relaxed);
                     }
                 })
                 .expect("spawn");
         }
     });
+    out.lock().unwrap().finish().expect("write");
+    std::fs::rename(part, &a[0]).expect("rename");
     println!(
         "games {games:?} ({real:?} from real positions) positions {positions:?} \
-         tree positions {trees:?} black/draw/white {results:?}"
+         black/draw/white {results:?}"
     );
 }
 
@@ -112,22 +100,20 @@ fn random_opening(rng: &mut u64) -> Option<Board> {
     Some(board)
 }
 
-fn game(s: &mut Searcher, mut board: Board, nodes: u64) -> Option<Game> {
+/// One game. With `trusted` scores it ends as soon as they say who wins, or that nobody does.
+fn game(s: &mut Searcher, mut board: Board, nodes: u64, trusted: bool) -> Option<Game> {
     if generate_legal_moves(&board).is_empty() {
         return None;
     }
+    let fen = board.to_fen();
     s.clear();
-    s.visit_from = 0;
     let start = s.think(&board, SearchLimits::fixed_nodes(nodes * 2), None);
     if start.score.abs() > 500 {
         return None;
     }
-    s.visit_from = TREE_NODES;
-    s.visited.clear();
-    let mut played = HashSet::new();
-    let mut kept: Vec<(Board, i16)> = Vec::new();
+    let mut moves = Vec::new();
     let (mut winning, mut drawish) = (0i32, 0);
-    let white = loop {
+    let result = loop {
         if generate_legal_moves(&board).is_empty() {
             break match (board.in_check(board.stm), board.stm.index()) {
                 (false, _) => 1,
@@ -139,19 +125,9 @@ fn game(s: &mut Searcher, mut board: Board, nodes: u64) -> Option<Game> {
             break 1;
         }
         s.tt.new_search();
-        played.insert(board.hash);
         let r = s.think(&board, SearchLimits::fixed_nodes(nodes), None);
         let mv = r.best_move?;
-        if matches!(
-            mv.kind,
-            MoveKind::Quiet | MoveKind::DoublePush | MoveKind::Castle
-        ) && !board.in_check(board.stm)
-            && r.score.abs() < MATE_BOUND
-        {
-            let mut b = board.clone();
-            b.rep_keys = Vec::new();
-            kept.push((b, r.score.clamp(-3000, 3000) as i16));
-        }
+        moves.push((mv, r.score as i16));
         let view = if board.stm.index() == 0 {
             r.score
         } else {
@@ -163,55 +139,32 @@ fn game(s: &mut Searcher, mut board: Board, nodes: u64) -> Option<Game> {
             _ => 0,
         };
         drawish = if view.abs() <= 5 { drawish + 1 } else { 0 };
-        if winning.abs() >= 8 {
+        if trusted && winning.abs() >= 8 {
             break if winning > 0 { 2 } else { 0 };
         }
-        if drawish >= 14 && board.game_ply() > 100 {
+        if trusted && drawish >= 14 && board.game_ply() > 100 {
             break 1;
         }
         board.make_move(mv);
     };
-    // Each position once, with its longest look, and none that the game itself had.
-    let mut longest = BTreeMap::new();
-    for v in s
-        .visited
-        .drain(..)
-        .filter(|v| !played.contains(&v.board.hash))
-    {
-        let known = longest.get(&v.board.hash).map_or(0, |k: &Visited| k.nodes);
-        if v.nodes > known {
-            longest.insert(v.board.hash, v);
-        }
-    }
-    let trees = longest.values();
-    let records = kept
-        .iter()
-        .filter_map(|(b, cp)| {
-            let r = if b.stm.index() == 0 { white } else { 2 - white };
-            record(b, *cp, r as u8)
-        })
-        .collect();
     Some(Game {
-        records,
-        trees: trees
-            .filter_map(|v| record(&v.board, v.score.clamp(-3000, 3000) as i16, NO_RESULT))
-            .collect(),
-        result: white,
+        start: fen,
+        moves,
+        result,
+        from_real: false,
     })
 }
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+
     use super::*;
 
-    fn play(fen: &str, nodes: u64) -> Option<Game> {
+    fn play(fen: &str, nodes: u64, trusted: bool) -> Option<Game> {
         labzero::magic::init();
         let mut s = Searcher::standalone(1);
-        game(&mut s, Board::from_fen(fen).unwrap(), nodes)
-    }
-
-    fn cp(rec: &[u8; 68]) -> i32 {
-        i16::from_le_bytes([rec[64], rec[65]]) as i32
+        game(&mut s, Board::from_fen(fen).unwrap(), nodes, trusted)
     }
 
     #[test]
@@ -227,28 +180,49 @@ mod tests {
     #[test]
     fn a_game_gives_positions_with_its_result() {
         let start = "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 0 1";
-        let g = play(start, 1_500).unwrap();
-        assert!(g.records.len() > 10 && g.result <= 2);
-        for rec in &g.records {
+        let g = play(start, 1_500, true).unwrap();
+        let records = g.records();
+        assert!(records.len() > 10 && g.result <= 2 && records.len() <= g.moves.len());
+        for rec in &records {
             // Seen by the side to move: White's result or the opposite of it.
-            assert!([g.result, 2 - g.result].contains(&(rec[67] as usize)));
-            assert!(cp(rec).abs() <= 3000);
+            assert!([g.result, 2 - g.result].contains(&rec[67]));
+            assert!(i16::from_le_bytes([rec[64], rec[65]]).abs() <= 3000);
         }
-        assert!(!g.trees.is_empty(), "positions from inside the searches");
-        assert!(g.trees.iter().all(|t| t[67] == NO_RESULT));
+    }
+
+    #[test]
+    fn only_trusted_scores_end_a_game() {
+        let starts = [
+            "4k3/8/4K3/4P3/8/8/8/8 w - - 0 1",
+            "4k3/ppp5/8/8/8/8/PPPP4/4K3 w - - 0 1",
+            "4k3/pppp4/8/8/8/8/PPPPP3/4K3 w - - 0 1",
+            "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 0 1",
+        ];
+        let mut earlier = 0;
+        for fen in starts {
+            let [Some(short), Some(long)] = [true, false].map(|trusted| play(fen, 300, trusted))
+            else {
+                continue;
+            };
+            assert_eq!(short.moves[..], long.moves[..short.moves.len()], "{fen}");
+            earlier += usize::from(short.moves.len() < long.moves.len());
+        }
+        assert!(earlier > 0);
     }
 
     #[test]
     fn a_game_without_mating_material_is_a_draw() {
         assert_eq!(
-            play("8/8/4k3/8/8/3KB3/8/8 w - - 0 1", 300).unwrap().result,
+            play("8/8/4k3/8/8/3KB3/8/8 w - - 0 1", 300, true)
+                .unwrap()
+                .result,
             1
         );
     }
 
     #[test]
     fn hopeless_and_finished_positions_are_left_out() {
-        assert!(play("4k3/8/8/8/8/8/8/QQ2K3 w - - 0 1", 300).is_none());
-        assert!(play("7k/6Q1/6K1/8/8/8/8/8 b - - 0 1", 300).is_none());
+        assert!(play("4k3/8/8/8/8/8/8/QQ2K3 w - - 0 1", 300, true).is_none());
+        assert!(play("7k/6Q1/6K1/8/8/8/8/8 b - - 0 1", 300, true).is_none());
     }
 }

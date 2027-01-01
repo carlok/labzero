@@ -167,18 +167,7 @@ impl Ply {
 /// Two slots of padding let any node look two plies back without checks.
 const PAD: usize = 4;
 
-/// A position inside a search, with what the search found there.
-pub struct Visited {
-    pub board: Board,
-    pub score: i32,
-    pub nodes: u64,
-}
-
 pub struct Searcher {
-    /// For training data: when not 0, `visited` collects the quiet positions that
-    /// took at least this many nodes.
-    pub visit_from: u64,
-    pub visited: Vec<Visited>,
     pub tt: Arc<TranspositionTable>,
     pub signals: Arc<Signals>,
     /// Searchers for the other threads, kept so that they remember what they
@@ -234,8 +223,6 @@ fn is_noisy(mv: Move) -> bool {
 impl Searcher {
     pub fn new(tt: Arc<TranspositionTable>, signals: Arc<Signals>) -> Self {
         Self {
-            visit_from: 0,
-            visited: Vec::new(),
             tt,
             signals,
             helpers: Vec::new(),
@@ -658,7 +645,6 @@ impl Searcher {
             }
         }
 
-        let nodes_at_entry = self.nodes;
         let at = ply + PAD;
         let excluded = self.stack[at].excluded;
         let hit = if excluded.is_some() {
@@ -1020,19 +1006,6 @@ impl Searcher {
             };
             self.tt
                 .store(board.hash, depth, flag, best, raw, best_move, ply, was_pv);
-            if self.visit_from > 0
-                && self.nodes - nodes_at_entry >= self.visit_from
-                && !(root || in_check || best_move.is_some_and(is_noisy))
-                && best.abs() < MATE_BOUND
-            {
-                let mut b = board.clone();
-                b.rep_keys = Vec::new();
-                self.visited.push(Visited {
-                    board: b,
-                    score: best,
-                    nodes: self.nodes - nodes_at_entry,
-                });
-            }
             if !in_check
                 && !best_move.is_some_and(is_noisy)
                 && best.abs() < MATE_BOUND

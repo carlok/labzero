@@ -8,11 +8,19 @@ In training each zone's weights are a common part plus a zone part, so rare
 king positions still learn from all data. All weights start random and are
 fitted here; nothing is taken from another engine's network.
 
-Input records come from `tools/src/bin/prep.rs`.
+The only input is LabZero's own games as `datagen` stores them: `feed`, which reads
+them, refuses every other file. `<out>.txt` says which networks played them.
+
+    nnue-train.py --random --hidden 64 --out g0.lzc           the network of generation 0
+    nnue-train.py --feed target/release/feed --games g0/*.games --val held/*.games \\
+        --hidden 128 --wdl 1 --epochs 20 --out g1.lzc
+
+A training that was stopped goes on where it was when the same command is given again.
 """
-import argparse, glob, math, struct, time
+import argparse, math, os, struct, time
 import numpy as np
 import torch
+from training_games import Games, fingerprint
 
 REC = np.dtype([("f", "<u2", 32), ("cp", "<i2"), ("n", "u1"), ("res", "u1")])
 QA, QB, SCALE, BUCKETS, PAD = 255, 64, 400, 8, 768
@@ -20,38 +28,6 @@ QA, QB, SCALE, BUCKETS, PAD = 255, 64, 400, 8, 768
 
 def arrays(a):
     return a["f"].astype(np.int16), a["cp"].astype(np.float32), ((a["n"].astype(np.int64) - 2) // 4).clip(0, 7), a["res"].copy()
-
-
-class Data:
-    """Training files read in shuffled portions, so that they need not fit in memory."""
-
-    BLOCK = 1 << 17  # consecutive records read together
-    POOL = 96  # blocks mixed and shuffled together
-
-    def __init__(self, paths, games):
-        self.parts = [(np.memmap(p, dtype=REC, mode="r"), g) for ps, g in ((paths, False), (games, True)) for p in ps]
-        self.blocks = [(i, k) for i, (a, _) in enumerate(self.parts) for k in range(0, len(a), self.BLOCK)]
-        self.n = sum(len(a) for a, _ in self.parts)
-
-    def read(self, i, k):
-        a, is_game = self.parts[i]
-        a = np.array(a[k:k + self.BLOCK])
-        if not is_game:
-            a["res"] = 255  # evaluated position without a game result
-        return a
-
-    def batches(self, size, rng, dev):
-        order = rng.permutation(len(self.blocks))
-        rest = np.empty(0, dtype=REC)
-        for p in range(0, len(order), self.POOL):
-            a = np.concatenate([rest] + [self.read(*self.blocks[j]) for j in order[p:p + self.POOL]])
-            a_order = torch.from_numpy(rng.permutation(len(a)))
-            full = len(a) // size * size
-            t = [torch.from_numpy(x).to(dev) for x in arrays(a)]
-            for s in range(0, full, size):
-                i = a_order[s:s + size].to(dev)
-                yield [x[i] for x in t]
-            rest = a[a_order[full:].numpy()]  # goes into the next portion
 
 
 def zone_table(zones):
@@ -94,13 +70,6 @@ class Net(torch.nn.Module):
         with torch.no_grad():
             self.out.weight.clamp_(-1.98, 1.98)
 
-    def load(self, path):
-        """Continue from a checkpoint; one without zones fills the common part."""
-        sd = torch.load(path, map_location="cpu")
-        if "ft.weight" in sd:
-            sd = {"common": sd["ft.weight"].T, "bias": sd["ft.bias"], "out.weight": sd["out.weight"], "out.bias": sd["out.bias"]}
-        self.load_state_dict(sd, strict=False)
-
 
 def features(f, table, zones):
     """Row numbers into the weight table for both perspectives."""
@@ -126,71 +95,105 @@ def export(net, path):
         fh.write(q(net.out.bias, QA * QB).astype("<i4").tobytes())
 
 
+def save(what, path):
+    """Never leaves half a file behind."""
+    torch.save(what, path + ".new")
+    os.replace(path + ".new", path)
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--train", nargs="*", default=[])
-    ap.add_argument("--games", nargs="*", default=[], help="self-play records with results (datagen.rs)")
-    ap.add_argument("--val", required=True)
+    ap.add_argument("--random", action="store_true", help="write a network of random numbers and stop")
+    ap.add_argument("--games", nargs="+", default=[], help="stored games (datagen.rs)")
+    ap.add_argument("--val", nargs="+", default=[], help="held-out games")
+    ap.add_argument("--feed", default="target/release/feed", help="the program that replays them (feed.rs)")
+    ap.add_argument("--threads", type=int, default=4, help="for replaying")
     ap.add_argument("--hidden", type=int, default=256)
     ap.add_argument("--zones", type=int, default=1, choices=[1, 4], help="king zones with their own weights")
     ap.add_argument("--epochs", type=int, default=30)
     ap.add_argument("--batch", type=int, default=16384)
+    ap.add_argument("--pool", type=int, default=12_000_000, help="positions shuffled together")
     ap.add_argument("--lr", type=float, default=1.5e-3)
     ap.add_argument("--qat", type=float, default=0.3, help="final share of training with rounded weights")
-    ap.add_argument("--val-games", nargs="*", default=[], help="held-out self-play records")
-    ap.add_argument("--wdl", type=float, default=0.0, help="weight of the game result (self-play records only)")
-    ap.add_argument("--init", help="checkpoint to continue from")
+    ap.add_argument("--wdl", type=float, default=0.3, help="weight of the game's result against the search's score")
+    ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--device", help="cuda, mps or cpu; the fastest one here by default")
+    ap.add_argument("--save-minutes", type=float, default=5)
+    ap.add_argument("--init", help="checkpoint (.pt) to continue from")
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
-    expand = lambda pats: [p for g in pats for p in sorted(glob.glob(g))]
-    dev = "mps" if torch.backends.mps.is_available() else "cpu"
-    torch.manual_seed(1)
-    data = Data(expand(a.train), expand(a.games))
-    rng = np.random.default_rng(1)
-    held_out = lambda ps: [torch.from_numpy(x).to(dev) for x in arrays(np.concatenate([np.fromfile(p, dtype=REC) for p in ps]))]
-    vals = {"eval": held_out([a.val])}
-    if a.val_games:
-        vals["self-play"] = held_out(expand(a.val_games))
-    n = data.n
+    torch.manual_seed(a.seed)
     net = Net(a.hidden, a.zones)
+    if a.random:
+        export(net, a.out)
+        print(f"random network {fingerprint(a.out)}")
+        return
+    dev = a.device or ("cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu")
+    data, held = (Games(a.feed, p, a.threads, a.pool) for p in (a.games, a.val))
+    val = [torch.from_numpy(x).to(dev) for x in arrays(np.frombuffer(next(held.portions(0))[1], dtype=REC)[:600_000])]
     if a.init:
-        net.load(a.init)
+        net.load_state_dict(torch.load(a.init, map_location="cpu"), strict=False)
     net.to(dev)
     opt = torch.optim.AdamW(net.parameters(), lr=a.lr, weight_decay=1e-6)
-    steps = a.epochs * (n // a.batch)
+    steps = a.epochs * data.n // a.batch
     sched = torch.optim.lr_scheduler.LambdaLR(
         opt, lambda s: min(1, (s + 1) / 500) * (0.01 + 0.99 * 0.5 * (1 + math.cos(math.pi * min(1, s / steps)))))
 
-    def target(cp, res):
-        y = torch.sigmoid(cp / SCALE)
-        return torch.where(res == 255, y, (1 - a.wdl) * y + a.wdl * res.float() / 2)
+    # Everything that decides the outcome; a stopped training goes on only if it is the same.
+    plan = {k: v for k, v in vars(a).items() if k not in ("feed", "threads", "save_minutes", "val", "device")} | {"data": data.sources}
+    state, first, portion, rest = a.out + ".state", 0, 0, np.empty(0, dtype=REC)
+    if os.path.exists(state):
+        was = torch.load(state, map_location="cpu", weights_only=False)
+        if was["plan"] != plan:
+            raise SystemExit(f"{state} belongs to another training: remove it or choose another --out")
+        net.load_state_dict(was["net"])
+        opt.load_state_dict(was["opt"])
+        sched.load_state_dict(was["sched"])
+        first, portion, rest = was["epoch"], was["portion"], was["rest"]
+        print(f"goes on in epoch {first + 1}, portion {portion + 1}")
 
-    print(f"device={dev} positions={n} steps={steps}", flush=True)
-    for ep in range(a.epochs):
-        t0, tot = time.time(), 0.0
-        for s, (f, cp, bucket, res) in enumerate(data.batches(a.batch, rng, dev)):
-            p = torch.sigmoid(net(f, bucket, ep >= a.epochs * (1 - a.qat)))
-            loss = (p - target(cp, res)).abs().pow(2.5).mean()
-            opt.zero_grad(set_to_none=True)
-            loss.backward()
-            opt.step()
-            sched.step()
-            net.clip()
-            if s % 50 == 0:
-                tot += loss.item()
-        report = []
+    def target(cp, res):
+        return (1 - a.wdl) * torch.sigmoid(cp / SCALE) + a.wdl * res.float() / 2
+
+    print(f"device={dev} positions={data.n} steps={steps}", flush=True)
+    saved = time.time()
+    for ep in range(first, a.epochs):
+        t0, tot, seen = time.time(), 0.0, 0
+        for k, new in data.portions(ep + 1, portion):
+            part = np.concatenate([rest, np.frombuffer(new, dtype=REC)])
+            order = torch.from_numpy(np.random.default_rng([a.seed, ep, k]).permutation(len(part)))
+            full = len(part) // a.batch * a.batch
+            on_dev = [torch.from_numpy(x).to(dev) for x in arrays(part)]
+            for s in range(0, full, a.batch):
+                i = order[s:s + a.batch].to(dev)
+                f, cp, bucket, res = (x[i] for x in on_dev)
+                p = torch.sigmoid(net(f, bucket, ep >= a.epochs * (1 - a.qat)))
+                loss = (p - target(cp, res)).abs().pow(2.5).mean()
+                opt.zero_grad(set_to_none=True)
+                loss.backward()
+                opt.step()
+                sched.step()
+                net.clip()
+                if s // a.batch % 50 == 0:
+                    tot, seen = tot + loss.item(), seen + 1
+            rest = part[order[full:].numpy()]  # goes into the next portion
+            if time.time() - saved > 60 * a.save_minutes:
+                saved = time.time()
+                save({"plan": plan, "net": net.state_dict(), "opt": opt.state_dict(), "sched": sched.state_dict(),
+                      "epoch": ep, "portion": k + 1, "rest": rest}, state)
+        portion = 0
         with torch.no_grad():
-            for name, v in vals.items():
-                # Mean error in expected score, in percent, on held-out positions.
-                m, e = min(len(v[1]), 600_000), 0.0
-                for k in range(0, m, 50_000):
-                    i = slice(k, k + 50_000)
-                    y = torch.sigmoid(net(v[0][i], v[2][i], True))
-                    e += (y - torch.sigmoid(v[1][i] / SCALE)).abs().sum().item()
-                report.append(f"{name} {100 * e / m:.3f}%")
-        print(f"epoch {ep + 1} train {tot / (n // a.batch / 50):.6f} error: {', '.join(report)} {time.time() - t0:.0f}s", flush=True)
+            p = torch.cat([torch.sigmoid(net(val[0][i:i + 50_000], val[2][i:i + 50_000], True)) for i in range(0, len(val[1]), 50_000)])
+            # Mean distance, in percent of a point, on held-out positions.
+            score, result = (100 * (p - y).abs().mean().item() for y in (torch.sigmoid(val[1] / SCALE), val[3].float() / 2))
+        print(f"epoch {ep + 1} train {tot / max(seen, 1):.6f} error: score {score:.3f}% result {result:.3f}% {time.time() - t0:.0f}s", flush=True)
         export(net, a.out)
-        torch.save(net.state_dict(), a.out + ".pt")
+        save(net.state_dict(), a.out + ".pt")
+    with open(a.out + ".txt", "w") as fh:
+        print(f"network {fingerprint(a.out)}", *(f"{k} {v}" for k, v in plan.items() if k != "data"),
+              "generation, network that played, positions:", *data.sources, sep="\n", file=fh)
+    if os.path.exists(state):
+        os.remove(state)
 
 
 if __name__ == "__main__":
