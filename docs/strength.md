@@ -11,7 +11,7 @@ have, newest version first. None of them is a FIDE rating.
 
 | Date | Blitz rating | Rated games | Engine |
 |------|-------------:|------------:|--------|
-| 2 January 2027 | 2818 ± 90 | 604 | several versions; 0.9.1 since 1 January |
+| 2 January 2027 | 2818 ± 90 | 556 | several versions; 0.9.1 since 1 January |
 | 29 December 2026 | 2698 ± 90 | 270 | several versions; 0.8.0 since that afternoon, when the rating was 2639 |
 
 The range is two of Lichess's rating deviations (45). Most of these games were played by
