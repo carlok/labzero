@@ -112,8 +112,10 @@ Old version: 0.9.0. `labzero bench`: 1,297,532. Only the network is new.
 - **Reasons:** 96.0% of 1,391 true [94.8%, 96.9%]; it expected 95.7%. Passed.
 - **Ready for testers:** engine-ready 1.1.0 from PyPI, on macOS: nothing to fix, nothing to
   look at, 11 checks fine.
-- **On Lichess afterwards:** the bot has tried this network since 1 January, now on a Mac with
-  more threads than the server had. Too early for a result.
+- **On Lichess afterwards:** 98 rated games at 3+2 up to the morning of 2 January, all against other
+  bots: 7 wins, 76 draws, 15 losses, 45.9% (50.0% with White, 41.1% with Black). That is a
+  performance of 2838 ± 32, against 2785 ± 37 for 0.9.0. Not all of it comes from the engine: since
+  1 January the bot runs on a Mac with more threads, and with new rules for choosing opponents.
 
 ### 31 December 2026: version 0.9.0
 
